@@ -1,0 +1,254 @@
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+import re
+import networkx as nx
+import tiktoken
+
+from backend.ingestion.security import SecurityValidationError, assert_safe_path, is_secret_file, redact_secrets
+from backend.retrieval.chunker import CHUNKABLE_SYMBOL_TYPES, SymbolChunk
+from backend.retrieval.hybrid_index import HybridSearchHit
+
+UNTRUSTED_OPEN_TAG = "<untrusted_repo_content>"
+UNTRUSTED_CLOSE_TAG = "</untrusted_repo_content>"
+TAG_ESCAPE_RE = re.compile(r"</?untrusted_repo_content>", re.IGNORECASE)
+DEPENDENCY_EDGE_TYPES = frozenset({"CALLS", "IMPORTS", "DEPENDS_ON", "INHERITS"})
+README_CANDIDATES = ("README.md", "README.rst", "README.txt", "readme.md")
+
+
+def count_tokens(text: str) -> int:
+    if not text:
+        return 0
+    try:
+        enc = tiktoken.get_encoding("cl100k_base")
+        return len(enc.encode(text, disallowed_special=()))
+    except Exception:
+        return max(1, len(text) // 4)
+
+
+def sanitize_untrusted_content(text: str) -> str:
+    cleaned = redact_secrets(text)
+    return TAG_ESCAPE_RE.sub("[ESCAPED_TAG]", cleaned)
+
+
+@dataclass(slots=True)
+class ContextNodeItem:
+    symbol_id: str
+    file_path: str
+    start_line: int
+    end_line: int
+    relation: str
+    hop_distance: int
+    score: float
+    block_text: str
+    tokens: int
+
+
+@dataclass(slots=True)
+class BuiltRagContext:
+    wrapped_context: str
+    selected_nodes: list[ContextNodeItem] = field(default_factory=list)
+    total_tokens: int = 0
+    readme_included: bool = False
+
+
+class GraphRagContextBuilder:
+    def _load_readme_snippet(self, repo_local_path: Path | None, max_tokens: int) -> tuple[str | None, int]:
+        if repo_local_path is None or not repo_local_path.exists():
+            return None, 0
+        resolved_root = repo_local_path.resolve()
+        for candidate_name in README_CANDIDATES:
+            candidate = resolved_root / candidate_name
+            if not candidate.exists() or is_secret_file(candidate_name):
+                continue
+            try:
+                safe_path = assert_safe_path(resolved_root, candidate)
+                if not safe_path.is_file():
+                    continue
+                raw = safe_path.read_text(encoding="utf-8", errors="replace")
+            except (OSError, SecurityValidationError):
+                continue
+
+            sanitized = sanitize_untrusted_content(raw).strip()
+            if not sanitized:
+                continue
+            lines = sanitized.splitlines()
+            header = f"### {candidate_name}:1-{len(lines)}"
+            body_lines: list[str] = []
+            for idx, line in enumerate(lines, start=1):
+                candidate_text = "\n".join([header, *body_lines, f"{idx}: {line}"])
+                if count_tokens(candidate_text) > max_tokens:
+                    break
+                body_lines.append(f"{idx}: {line}")
+            if not body_lines:
+                return None, 0
+            block = "\n".join([header, *body_lines])
+            return block, count_tokens(block)
+        return None, 0
+
+    def _format_chunk_block(self, chunk: SymbolChunk, relation: str, hop_distance: int) -> str:
+        snippet_lines = sanitize_untrusted_content(chunk.source_snippet).splitlines()
+        numbered = [
+            f"{chunk.start_line + offset}: {line}"
+            for offset, line in enumerate(snippet_lines)
+        ]
+        lines = [
+            f"### [{chunk.file_path}:{chunk.start_line}-{chunk.end_line}] {chunk.qualified_name} ({chunk.symbol_type}, relation={relation}, hop={hop_distance})"
+        ]
+        if chunk.signature:
+            lines.append(f"Signature: {sanitize_untrusted_content(chunk.signature)}")
+        if chunk.route_metadata:
+            methods = ",".join(chunk.route_metadata.get("methods", []))
+            lines.append(f"Route: {methods} {chunk.route_metadata.get('path', '')}")
+        if chunk.callers:
+            lines.append(f"Callers: {', '.join(chunk.callers[:10])}")
+        if chunk.callees:
+            lines.append(f"Callees: {', '.join(chunk.callees[:10])}")
+        if numbered:
+            lines.append("\n".join(numbered))
+        return "\n".join(lines)
+
+    def build_context(
+        self,
+        seed_hits: list[HybridSearchHit],
+        graph: nx.MultiDiGraph,
+        chunks_by_symbol: dict[str, SymbolChunk],
+        repo_local_path: Path | None = None,
+        max_hops: int = 2,
+        max_context_tokens: int = 3500,
+    ) -> BuiltRagContext:
+        wrapper_overhead = count_tokens(f"{UNTRUSTED_OPEN_TAG}\n\n{UNTRUSTED_CLOSE_TAG}")
+        budget_remaining = max(max_context_tokens - wrapper_overhead, 64)
+
+        readme_budget = min(500, budget_remaining // 4)
+        readme_block, readme_tokens = self._load_readme_snippet(repo_local_path, readme_budget)
+
+        candidates: dict[str, tuple[float, int, str]] = {}
+        queue: deque[tuple[str, int, float]] = deque()
+
+        for hit in seed_hits:
+            sid = hit.chunk.symbol_id
+            base_score = max(hit.rrf_score, 0.001)
+            existing = candidates.get(sid)
+            if existing is None or base_score > existing[0]:
+                candidates[sid] = (base_score, 0, "SEED")
+            queue.append((sid, 0, base_score))
+
+        best_hop: dict[str, int] = {sid: 0 for sid, _, _ in queue}
+        while queue:
+            curr_id, hop, seed_score = queue.popleft()
+            if hop >= max_hops or not graph.has_node(curr_id):
+                continue
+            next_hop = hop + 1
+
+            # Incoming CALLS (callers) and TESTS (covering tests)
+            for pred in sorted(graph.predecessors(curr_id)):
+                edge_dict = graph.get_edge_data(pred, curr_id) or {}
+                for data in edge_dict.values():
+                    etype = data.get("edge_type", "")
+                    if etype == "CALLS":
+                        relation = "CALLER"
+                        boost = 1.0
+                    elif etype == "TESTS":
+                        relation = "TEST"
+                        boost = 1.15
+                    else:
+                        continue
+                    self._consider_neighbor(
+                        pred, next_hop, seed_score * boost, relation,
+                        chunks_by_symbol, candidates, best_hop, queue,
+                    )
+
+            # Outgoing CALLS / IMPORTS / DEPENDS_ON / INHERITS (dependencies)
+            for succ in sorted(graph.successors(curr_id)):
+                edge_dict = graph.get_edge_data(curr_id, succ) or {}
+                for data in edge_dict.values():
+                    etype = data.get("edge_type", "")
+                    if etype not in DEPENDENCY_EDGE_TYPES:
+                        continue
+                    relation = f"DEPENDENCY:{etype}"
+                    self._consider_neighbor(
+                        succ, next_hop, seed_score, relation,
+                        chunks_by_symbol, candidates, best_hop, queue,
+                    )
+
+        ranked_candidates = sorted(
+            candidates.items(),
+            key=lambda item: (-item[1][0], item[1][1], item[0]),
+        )
+
+        selected: list[ContextNodeItem] = []
+        blocks: list[str] = []
+        tokens_used = wrapper_overhead
+
+        for sid, (score, hop, relation) in ranked_candidates:
+            chunk = chunks_by_symbol.get(sid)
+            if chunk is None or chunk.symbol_type not in CHUNKABLE_SYMBOL_TYPES:
+                continue
+            block = self._format_chunk_block(chunk, relation=relation, hop_distance=hop)
+            block_tokens = count_tokens(block) + 2
+            if tokens_used + block_tokens <= max_context_tokens:
+                blocks.append(block)
+                tokens_used += block_tokens
+                selected.append(
+                    ContextNodeItem(
+                        symbol_id=sid,
+                        file_path=chunk.file_path,
+                        start_line=chunk.start_line,
+                        end_line=chunk.end_line,
+                        relation=relation,
+                        hop_distance=hop,
+                        score=round(score, 6),
+                        block_text=block,
+                        tokens=block_tokens,
+                    )
+                )
+
+        readme_included = False
+        if readme_block and (tokens_used + readme_tokens + 2 <= max_context_tokens):
+            blocks.append(readme_block)
+            tokens_used += readme_tokens + 2
+            readme_included = True
+
+        while blocks:
+            body = "\n\n".join(blocks)
+            wrapped = f"{UNTRUSTED_OPEN_TAG}\n{body}\n{UNTRUSTED_CLOSE_TAG}"
+            if count_tokens(wrapped) <= max_context_tokens:
+                break
+            removed = blocks.pop()
+            if readme_included and removed == readme_block:
+                readme_included = False
+            elif selected:
+                selected.pop()
+
+        body = "\n\n".join(blocks) if blocks else "No matching code symbols found in indexed repository."
+        wrapped = f"{UNTRUSTED_OPEN_TAG}\n{body}\n{UNTRUSTED_CLOSE_TAG}"
+        final_tokens = count_tokens(wrapped)
+        return BuiltRagContext(
+            wrapped_context=wrapped,
+            selected_nodes=selected,
+            total_tokens=final_tokens,
+            readme_included=readme_included,
+        )
+
+    def _consider_neighbor(
+        self,
+        neighbor_id: str,
+        next_hop: int,
+        base_score: float,
+        relation: str,
+        chunks_by_symbol: dict[str, SymbolChunk],
+        candidates: dict[str, tuple[float, int, str]],
+        best_hop: dict[str, int],
+        queue: deque[tuple[str, int, float]],
+    ) -> None:
+        if neighbor_id not in chunks_by_symbol:
+            return
+        decayed_score = base_score / (1.0 + next_hop)
+        existing = candidates.get(neighbor_id)
+        if existing is None or decayed_score > existing[0]:
+            candidates[neighbor_id] = (decayed_score, next_hop, relation)
+        prev_hop = best_hop.get(neighbor_id)
+        if prev_hop is None or next_hop < prev_hop:
+            best_hop[neighbor_id] = next_hop
+            queue.append((neighbor_id, next_hop, base_score))

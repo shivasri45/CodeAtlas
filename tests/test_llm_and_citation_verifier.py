@@ -1,0 +1,290 @@
+from collections.abc import AsyncIterator
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import httpx
+import pytest
+from sqlalchemy import select
+
+from backend.api.chat import get_llm_provider_override
+from backend.api.search import get_hybrid_search_service
+from backend.core.config import Settings
+from backend.ingestion.service import IngestionService
+from backend.llm import (
+    BaseLLMProvider,
+    CitationVerifier,
+    GeminiLLMProvider,
+    LLMConfigurationError,
+    LLMProviderError,
+    OllamaLLMProvider,
+    OpenAILLMProvider,
+    create_llm_provider,
+)
+from backend.models.repository import CodeSymbol
+from backend.retrieval import HybridSearchService
+
+
+class FakeStreamingLLM(BaseLLMProvider):
+    provider_name = "fake"
+    default_model = "fake-model"
+
+    def __init__(self, tokens: list[str], fail_mid_stream: bool = False) -> None:
+        self._tokens = tokens
+        self._fail_mid_stream = fail_mid_stream
+
+    async def stream_chat(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        model: str | None = None,
+        temperature: float = 0.0,
+    ) -> AsyncIterator[str]:
+        for idx, tok in enumerate(self._tokens):
+            if self._fail_mid_stream and idx == 1:
+                raise LLMProviderError("simulated upstream disconnect")
+            yield tok
+
+
+def test_llm_factory_and_configuration_errors() -> None:
+    with pytest.raises(LLMConfigurationError):
+        create_llm_provider("gemini", Settings(gemini_api_key=None))
+    with pytest.raises(LLMConfigurationError):
+        create_llm_provider("openai", Settings(openai_api_key=None, openai_base_url=None))
+    with pytest.raises(LLMConfigurationError):
+        create_llm_provider("ollama", Settings(ollama_base_url=""))
+    with pytest.raises(LLMConfigurationError):
+        create_llm_provider("unknown_provider", Settings())
+
+    g = create_llm_provider("gemini", Settings(gemini_api_key="test-key"))
+    assert isinstance(g, GeminiLLMProvider)
+    o = create_llm_provider("openai", Settings(openai_api_key="test-key"))
+    assert isinstance(o, OpenAILLMProvider)
+    ol = create_llm_provider("ollama", Settings(ollama_base_url="http://localhost:11434"))
+    assert isinstance(ol, OllamaLLMProvider)
+
+
+@pytest.mark.asyncio
+async def test_gemini_openai_ollama_adapters_streaming_and_errors(monkeypatch) -> None:
+    # 1. Gemini adapter (mocked google-genai client)
+    class FakeGenaiModels:
+        async def generate_content_stream(self, **kwargs):
+            async def _gen():
+                yield SimpleNamespace(text="Hello ")
+                yield SimpleNamespace(text="Gemini")
+            return _gen()
+
+    class FakeGenaiClient:
+        def __init__(self, api_key: str) -> None:
+            self.aio = SimpleNamespace(models=FakeGenaiModels())
+
+    import google.genai as genai_mod
+
+    monkeypatch.setattr(genai_mod, "Client", FakeGenaiClient)
+    gemini = GeminiLLMProvider(api_key="fake-gemini-key")
+    assert await gemini.generate("sys", "usr") == "Hello Gemini"
+
+    # 2. OpenAI adapter (mocked AsyncOpenAI client)
+    class FakeOpenAICompletions:
+        async def create(self, **kwargs):
+            async def _gen():
+                yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="Hello "))])
+                yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="OpenAI"))])
+            return _gen()
+
+    class FakeAsyncOpenAI:
+        def __init__(self, **kwargs) -> None:
+            self.chat = SimpleNamespace(completions=FakeOpenAICompletions())
+
+        async def close(self) -> None:
+            return None
+
+    import openai as openai_mod
+
+    monkeypatch.setattr(openai_mod, "AsyncOpenAI", FakeAsyncOpenAI)
+    openai_p = OpenAILLMProvider(api_key="fake-openai-key")
+    assert await openai_p.generate("sys", "usr") == "Hello OpenAI"
+
+    # 3. Ollama adapter (mocked httpx.AsyncClient transport)
+    ndjson = (
+        json.dumps({"message": {"content": "Hello "}, "done": False}) + "\n"
+        + json.dumps({"message": {"content": "Ollama"}, "done": True}) + "\n"
+    ).encode("utf-8")
+
+    class FakeOllamaTransport(httpx.AsyncBaseTransport):
+        def __init__(self, status_code: int = 200, content: bytes = ndjson) -> None:
+            self._status_code = status_code
+            self._content = content
+
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            return httpx.Response(self._status_code, content=self._content)
+
+    orig_async_client = httpx.AsyncClient
+
+    def fake_client_factory(*args, **kwargs):
+        return orig_async_client(transport=FakeOllamaTransport())
+
+    monkeypatch.setattr(httpx, "AsyncClient", fake_client_factory)
+    ollama = OllamaLLMProvider(base_url="http://localhost:11434")
+    assert await ollama.generate("sys", "usr") == "Hello Ollama"
+
+    def failing_client_factory(*args, **kwargs):
+        return orig_async_client(transport=FakeOllamaTransport(status_code=500, content=b"server error"))
+
+    monkeypatch.setattr(httpx, "AsyncClient", failing_client_factory)
+    with pytest.raises(LLMProviderError):
+        await ollama.generate("sys", "usr")
+
+
+@pytest.mark.asyncio
+async def test_citation_verifier_classifications(db_session) -> None:
+    demo_path = Path(__file__).resolve().parent.parent / "demo-repositories" / "sample-fastapi-app"
+    repo = await IngestionService().ingest_local_repository(
+        session=db_session,
+        local_path=demo_path,
+        name="sample-fastapi-app",
+    )
+    symbols = list(
+        (await db_session.execute(select(CodeSymbol).where(CodeSymbol.repository_id == repo.id))).scalars().all()
+    )
+    commit_sha = symbols[0].commit_sha
+    verifier = CitationVerifier()
+
+    # SOURCE_SUPPORTED
+    supported = verifier.verify_response(
+        answer="`calculate_discount` computes tier and item count discounts [app/pricing.py:1-12].",
+        symbols=symbols,
+        commit_sha=commit_sha,
+        repo_local_path=demo_path,
+    )
+    assert supported["has_hallucinations"] is False
+    assert supported["status_counts"]["SOURCE_SUPPORTED"] == 1
+    assert "app.pricing.calculate_discount" in supported["citations"][0].matched_symbol_ids
+
+    # CONTRADICTED: nonexistent file & out-of-bounds line range & symbol mismatch
+    contradicted = verifier.verify_response(
+        answer=(
+            "Deleted helper lives in [app/ghost.py:1-10].\n"
+            "Line overflow at [app/pricing.py:1-999].\n"
+            "`calculate_discount` is defined in [app/routes.py:1-6]."
+        ),
+        symbols=symbols,
+        commit_sha=commit_sha,
+        repo_local_path=demo_path,
+    )
+    assert contradicted["has_hallucinations"] is True
+    assert contradicted["status_counts"]["CONTRADICTED"] == 3
+
+    # INFERRED: valid module line outside function/class symbols
+    inferred = verifier.verify_response(
+        answer="Router prefix is configured at module level [app/routes.py:4-5].",
+        symbols=symbols,
+        commit_sha=commit_sha,
+        repo_local_path=demo_path,
+    )
+    assert inferred["has_hallucinations"] is False
+    assert inferred["status_counts"]["INFERRED"] == 1
+
+    # INSUFFICIENT_EVIDENCE: explicit refusal and uncited factual claim
+    insufficient = verifier.verify_response(
+        answer="Insufficient evidence in indexed repository",
+        symbols=symbols,
+        commit_sha=commit_sha,
+        repo_local_path=demo_path,
+    )
+    assert insufficient["insufficient_evidence"] is True
+    assert insufficient["status_counts"]["INSUFFICIENT_EVIDENCE"] == 1
+
+    uncited = verifier.verify_response(
+        answer="`calculate_discount` always returns 50 percent discount.",
+        symbols=symbols,
+        commit_sha=commit_sha,
+        repo_local_path=demo_path,
+    )
+    assert uncited["insufficient_evidence"] is True
+    assert uncited["status_counts"]["INSUFFICIENT_EVIDENCE"] == 1
+
+
+@pytest.mark.asyncio
+async def test_chat_endpoint_sse_streaming_verification_and_errors(
+    api_client, db_session, tmp_path: Path, monkeypatch
+) -> None:
+    demo_path = Path(__file__).resolve().parent.parent / "demo-repositories" / "sample-fastapi-app"
+    repo = await IngestionService().ingest_local_repository(
+        session=db_session,
+        local_path=demo_path,
+        name="sample-fastapi-app",
+    )
+
+    search_svc = HybridSearchService()
+    search_svc.settings.indexes_storage_dir = tmp_path / "indexes"
+    app = api_client._transport.app
+    app.dependency_overrides[get_hybrid_search_service] = lambda: search_svc
+
+    # Missing API key returns 400 before opening SSE
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    app.dependency_overrides.pop(get_llm_provider_override, None)
+    no_key_resp = await api_client.post(
+        "/api/chat",
+        json={"repository_id": repo.id, "query": "How does calculate_discount work?", "provider": "gemini"},
+    )
+    assert no_key_resp.status_code == 400
+
+    # Valid streaming chat with grounded citations
+    fake_llm = FakeStreamingLLM(
+        tokens=[
+            "`calculate_discount` applies tier discounts ",
+            "for vip and plus customers [app/pricing.py:1-12].",
+        ]
+    )
+    app.dependency_overrides[get_llm_provider_override] = lambda: fake_llm
+
+    events: list[tuple[str, dict]] = []
+    async with api_client.stream(
+        "POST",
+        "/api/chat",
+        json={"repository_id": repo.id, "query": "How does calculate_discount work?"},
+    ) as resp:
+        assert resp.status_code == 200
+        curr_event = "message"
+        async for line in resp.aiter_lines():
+            if line.startswith("event:"):
+                curr_event = line.removeprefix("event:").strip()
+            elif line.startswith("data:"):
+                events.append((curr_event, json.loads(line.removeprefix("data:").strip())))
+
+    event_names = [ev for ev, _ in events]
+    assert "context" in event_names
+    assert event_names.count("token") == 2
+    assert "citations" in event_names
+    assert "done" in event_names
+
+    cit_payload = next(data for ev, data in events if ev == "citations")
+    assert cit_payload["has_hallucinations"] is False
+    assert cit_payload["status_counts"]["SOURCE_SUPPORTED"] == 1
+    assert cit_payload["context_tokens_used"] <= 3500
+
+    # Mid-stream LLM failure emits SSE error event
+    app.dependency_overrides[get_llm_provider_override] = lambda: FakeStreamingLLM(
+        tokens=["part1", "part2"], fail_mid_stream=True
+    )
+    err_events: list[tuple[str, dict]] = []
+    async with api_client.stream(
+        "POST",
+        "/api/chat",
+        json={"repository_id": repo.id, "query": "How does calculate_discount work?"},
+    ) as err_resp:
+        assert err_resp.status_code == 200
+        curr_event = "message"
+        async for line in err_resp.aiter_lines():
+            if line.startswith("event:"):
+                curr_event = line.removeprefix("event:").strip()
+            elif line.startswith("data:"):
+                err_events.append((curr_event, json.loads(line.removeprefix("data:").strip())))
+    assert any(ev == "error" for ev, _ in err_events)
+
+    # Nonexistent repository returns 404
+    missing_repo = await api_client.post(
+        "/api/chat",
+        json={"repository_id": "missing-id", "query": "hello"},
+    )
+    assert missing_repo.status_code == 404
