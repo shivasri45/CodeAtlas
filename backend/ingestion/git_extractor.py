@@ -92,11 +92,12 @@ def clone_github_repository(
     return Repo(str(dest_dir))
 
 
-def get_head_blob_shas(repo: Repo) -> dict[str, str]:
+def get_head_blob_shas(repo: Repo, commit_sha: str | None = None) -> dict[str, str]:
     blobs: dict[str, str] = {}
-    if not repo.head.is_valid():
+    if commit_sha == "0" * 40 or (commit_sha is None and not repo.head.is_valid()):
         return blobs
-    for item in repo.head.commit.tree.traverse():
+    commit = repo.commit(commit_sha) if commit_sha else repo.head.commit
+    for item in commit.tree.traverse():
         if item.type == "blob":
             blobs[item.path.replace("\\", "/")] = item.hexsha
     return blobs

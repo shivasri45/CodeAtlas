@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 import time
@@ -8,7 +9,9 @@ from sse_starlette.sse import EventSourceResponse
 
 from backend.api.search import get_hybrid_search_service
 from backend.core.database import get_db
+from backend.core.workspace import snapshot_rows
 from backend.impact.simulator import build_nx_graph_from_rows
+from backend.ingestion.snapshot import SnapshotSource
 from backend.llm import (
     BaseLLMProvider,
     CitationVerifier,
@@ -20,8 +23,10 @@ from backend.llm import (
 )
 from backend.models.repository import CodeEdge, CodeSymbol, Repository
 from backend.retrieval.context_builder import GraphRagContextBuilder
+from backend.retrieval.embedder import EmbeddingUnavailableError
 from backend.retrieval.hybrid_index import HybridSearchService
 from backend.schemas.chat import ChatRequest, ChatVerificationPayload, ContextNodeSummary
+from backend.temporal.snapshots import load_snapshots
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
@@ -59,8 +64,18 @@ async def chat_with_repository(
     except LLMConfigurationError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    index = await search_service.get_or_build_index(db, payload.repository_id, commit_sha)
-    seed_hits = index.search(query=payload.query, top_k=payload.top_k)
+    settings = search_service.settings
+    top_k = payload.top_k if "top_k" in payload.model_fields_set else settings.rag_top_k
+    max_context_tokens = (
+        payload.max_context_tokens
+        if "max_context_tokens" in payload.model_fields_set
+        else settings.rag_max_context_tokens
+    )
+    try:
+        index = await search_service.get_or_build_index(db, payload.repository_id, commit_sha)
+        seed_hits = await asyncio.to_thread(index.search, payload.query, top_k)
+    except EmbeddingUnavailableError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
 
     symbols = list(
         (
@@ -83,18 +98,24 @@ async def chat_with_repository(
         ).scalars().all()
     )
 
+    if not symbols:
+        (snapshot,), _ = await load_snapshots(db, repo, [commit_sha])
+        symbols, edges = snapshot_rows(repo.id, snapshot)
     graph, _ = build_nx_graph_from_rows(symbols, edges)
     chunks_by_symbol = {c.symbol_id: c for c in index.chunks}
     repo_local_path = Path(repo.local_path) if repo.local_path else None
 
-    rag_context = GraphRagContextBuilder().build_context(
-        seed_hits=seed_hits,
-        graph=graph,
-        chunks_by_symbol=chunks_by_symbol,
-        repo_local_path=repo_local_path,
-        max_hops=payload.max_hops,
-        max_context_tokens=payload.max_context_tokens,
-    )
+    def build_context():
+        return GraphRagContextBuilder().build_context(
+            seed_hits=seed_hits,
+            graph=graph,
+            chunks_by_symbol=chunks_by_symbol,
+            source=SnapshotSource(repo_local_path, commit_sha, settings.max_file_size_bytes),
+            max_hops=payload.max_hops,
+            max_context_tokens=max_context_tokens,
+        )
+
+    rag_context = await asyncio.to_thread(build_context)
     user_prompt = build_rag_user_prompt(payload.query, rag_context.wrapped_context)
     model_name = payload.model or llm.default_model
 
@@ -152,7 +173,8 @@ async def chat_with_repository(
             answer=full_answer,
             symbols=symbols,
             commit_sha=commit_sha,
-            repo_local_path=repo_local_path,
+            evidence_spans=[(c.file_path, c.start_line, c.end_line) for c in context_summaries],
+            readme_span=rag_context.readme_span,
         )
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         verification_payload = ChatVerificationPayload(

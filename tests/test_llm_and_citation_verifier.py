@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from git import Actor, Repo
 import httpx
 import pytest
 from sqlalchemy import select
@@ -39,6 +40,7 @@ class FakeStreamingLLM(BaseLLMProvider):
         model: str | None = None,
         temperature: float = 0.0,
     ) -> AsyncIterator[str]:
+        self.user_prompt = user_prompt
         for idx, tok in enumerate(self._tokens):
             if self._fail_mid_stream and idx == 1:
                 raise LLMProviderError("simulated upstream disconnect")
@@ -206,7 +208,7 @@ async def test_citation_verifier_classifications(db_session) -> None:
 
 @pytest.mark.asyncio
 async def test_chat_endpoint_sse_streaming_verification_and_errors(
-    api_client, db_session, tmp_path: Path, monkeypatch
+    api_client, db_session, tmp_path: Path, monkeypatch, offline_embedder
 ) -> None:
     demo_path = Path(__file__).resolve().parent.parent / "demo-repositories" / "sample-fastapi-app"
     repo = await IngestionService().ingest_local_repository(
@@ -215,13 +217,12 @@ async def test_chat_endpoint_sse_streaming_verification_and_errors(
         name="sample-fastapi-app",
     )
 
-    search_svc = HybridSearchService()
-    search_svc.settings.indexes_storage_dir = tmp_path / "indexes"
+    search_svc = HybridSearchService(Settings(indexes_storage_dir=tmp_path / "indexes"), offline_embedder)
     app = api_client._transport.app
     app.dependency_overrides[get_hybrid_search_service] = lambda: search_svc
 
     # Missing API key returns 400 before opening SSE
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr("backend.llm.factory.get_settings", lambda: Settings(gemini_api_key=None))
     app.dependency_overrides.pop(get_llm_provider_override, None)
     no_key_resp = await api_client.post(
         "/api/chat",
@@ -288,3 +289,53 @@ async def test_chat_endpoint_sse_streaming_verification_and_errors(
         json={"repository_id": "missing-id", "query": "hello"},
     )
     assert missing_repo.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_search_and_chat_use_indexed_commit_evidence(api_client, db_session, tmp_path, offline_embedder):
+    repo_path = tmp_path / "repo"
+    git_repo = Repo.init(repo_path, mkdir=True)
+    author = Actor("CodeAtlas Tests", "tests@example.invalid")
+    code = repo_path / "lookup.py"
+    readme = repo_path / "README.md"
+    code.write_text("def lookup():\n    return 'original value'\n", encoding="utf-8")
+    readme.write_text("# Original guide\n\nLookup returns the original value.\n", encoding="utf-8")
+    git_repo.index.add(["lookup.py", "README.md"])
+    indexed = git_repo.index.commit("Initial evidence", author=author, committer=author)
+
+    # A dirty checkout must not contaminate the AST and cache for the original commit.
+    code.write_text("\ndef replacement():\n    return 'later value'\n", encoding="utf-8")
+    repository = await IngestionService().ingest_local_repository(db_session, repo_path)
+    readme.write_text("# Later guide\n\nLookup returns the later value.\n", encoding="utf-8")
+    git_repo.index.add(["lookup.py", "README.md"])
+    git_repo.index.commit("Move checkout forward", author=author, committer=author)
+
+    service = HybridSearchService(Settings(indexes_storage_dir=tmp_path / "indexes"), offline_embedder)
+    app = api_client._transport.app
+    app.dependency_overrides[get_hybrid_search_service] = lambda: service
+    payload = {"repository_id": repository.id, "commit_sha": indexed.hexsha, "query": "lookup"}
+    search = await api_client.post("/api/search", json=payload)
+    assert search.status_code == 200
+    result = search.json()["results"][0]
+    assert result["symbol_id"] == "lookup.lookup"
+    assert result["source_snippet"] == "def lookup():\n    return 'original value'"
+
+    fake_llm = FakeStreamingLLM([
+        "`lookup` returns the original value [lookup.py:1-2].\n"
+        "The guide documents the return value [README.md:3-3].\n"
+        "Lookup fetches from a database."
+    ])
+    app.dependency_overrides[get_llm_provider_override] = lambda: fake_llm
+    chat = await api_client.post("/api/chat", json=payload)
+    assert chat.status_code == 200
+    assert "Original guide" in fake_llm.user_prompt
+    assert "Later guide" not in fake_llm.user_prompt
+    assert "later value" not in fake_llm.user_prompt
+    verification = next(
+        json.loads(line.removeprefix("data: "))
+        for line in chat.text.splitlines()
+        if line.startswith("data: ") and '"status_counts"' in line
+    )
+    assert verification["status_counts"] == {
+        "SOURCE_SUPPORTED": 1, "INFERRED": 1, "CONTRADICTED": 0, "INSUFFICIENT_EVIDENCE": 1,
+    }

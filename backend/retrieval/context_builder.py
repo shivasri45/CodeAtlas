@@ -1,11 +1,14 @@
 from collections import deque
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 import re
 import networkx as nx
 import tiktoken
 
 from backend.ingestion.security import SecurityValidationError, assert_safe_path, is_secret_file, redact_secrets
+from backend.ingestion.snapshot import SnapshotSource
 from backend.retrieval.chunker import CHUNKABLE_SYMBOL_TYPES, SymbolChunk
 from backend.retrieval.hybrid_index import HybridSearchHit
 
@@ -16,14 +19,20 @@ DEPENDENCY_EDGE_TYPES = frozenset({"CALLS", "IMPORTS", "DEPENDS_ON", "INHERITS"}
 README_CANDIDATES = ("README.md", "README.rst", "README.txt", "readme.md")
 
 
-def count_tokens(text: str) -> int:
-    if not text:
-        return 0
+@lru_cache(maxsize=1)
+def _context_encoding():
     try:
-        enc = tiktoken.get_encoding("cl100k_base")
-        return len(enc.encode(text, disallowed_special=()))
-    except Exception:
-        return max(1, len(text) // 4)
+        return tiktoken.get_encoding("cl100k_base")
+    except (OSError, ValueError):
+        return None
+
+
+def count_tokens(text: str) -> int:
+    encoding = _context_encoding()
+    if encoding is None:
+        # cl100k starts with individual bytes, so this upper bound keeps offline budgets safe.
+        return len(text.encode("utf-8"))
+    return len(encoding.encode(text, disallowed_special=()))
 
 
 def sanitize_untrusted_content(text: str) -> str:
@@ -50,44 +59,70 @@ class BuiltRagContext:
     selected_nodes: list[ContextNodeItem] = field(default_factory=list)
     total_tokens: int = 0
     readme_included: bool = False
+    readme_span: tuple[str, int, int] | None = None
 
 
 class GraphRagContextBuilder:
-    def _load_readme_snippet(self, repo_local_path: Path | None, max_tokens: int) -> tuple[str | None, int]:
-        if repo_local_path is None or not repo_local_path.exists():
-            return None, 0
-        resolved_root = repo_local_path.resolve()
+    def _dependencies(
+        self, graph: nx.MultiDiGraph, symbol_id: str, module_id: str | None,
+    ) -> Iterator[tuple[str, str]]:
+        sources = [symbol_id]
+        if module_id and module_id != symbol_id:
+            sources.append(module_id)
+        for source_id in sources:
+            for target_id in sorted(graph.successors(source_id)):
+                edge_types = {
+                    edge.get("edge_type") for edge in graph[source_id][target_id].values()
+                }
+                allowed = DEPENDENCY_EDGE_TYPES if source_id == symbol_id else {"IMPORTS"}
+                for edge_type in sorted(edge_types & allowed):
+                    if graph.nodes[target_id].get("symbol_type") == "MODULE":
+                        for definition_id in sorted(graph.successors(target_id)):
+                            if any(
+                                edge.get("edge_type") == "DEFINES"
+                                for edge in graph[target_id][definition_id].values()
+                            ):
+                                yield definition_id, edge_type
+                    else:
+                        yield target_id, edge_type
+
+    def _load_readme_snippet(
+        self, repo_local_path: Path | None, max_tokens: int, source: SnapshotSource | None,
+    ) -> tuple[str, tuple[str, int, int]] | None:
+        resolved_root = repo_local_path.resolve() if repo_local_path else None
         for candidate_name in README_CANDIDATES:
-            candidate = resolved_root / candidate_name
-            if not candidate.exists() or is_secret_file(candidate_name):
-                continue
-            try:
-                safe_path = assert_safe_path(resolved_root, candidate)
-                if not safe_path.is_file():
+            raw = None
+            if source is not None:
+                raw = source.read_text(candidate_name)
+            elif resolved_root is not None and not is_secret_file(candidate_name):
+                try:
+                    safe_path = assert_safe_path(resolved_root, resolved_root / candidate_name)
+                    if safe_path.is_file():
+                        raw = safe_path.read_text(encoding="utf-8", errors="replace")
+                except (OSError, SecurityValidationError):
                     continue
-                raw = safe_path.read_text(encoding="utf-8", errors="replace")
-            except (OSError, SecurityValidationError):
+            if not raw:
                 continue
 
-            sanitized = sanitize_untrusted_content(raw).strip()
-            if not sanitized:
+            sanitized = sanitize_untrusted_content(raw)
+            if not sanitized.strip():
                 continue
-            lines = sanitized.splitlines()
-            header = f"### {candidate_name}:1-{len(lines)}"
-            body_lines: list[str] = []
-            for idx, line in enumerate(lines, start=1):
-                candidate_text = "\n".join([header, *body_lines, f"{idx}: {line}"])
+            body = ""
+            block = ""
+            end_line = 0
+            for idx, line in enumerate(sanitized.removesuffix("\n").split("\n"), start=1):
+                body += f"\n{idx}: {line}"
+                candidate_text = f"### [{candidate_name}:1-{idx}]{body}"
                 if count_tokens(candidate_text) > max_tokens:
                     break
-                body_lines.append(f"{idx}: {line}")
-            if not body_lines:
-                return None, 0
-            block = "\n".join([header, *body_lines])
-            return block, count_tokens(block)
-        return None, 0
+                block = candidate_text
+                end_line = idx
+            if end_line:
+                return block, (candidate_name, 1, end_line)
+        return None
 
     def _format_chunk_block(self, chunk: SymbolChunk, relation: str, hop_distance: int) -> str:
-        snippet_lines = sanitize_untrusted_content(chunk.source_snippet).splitlines()
+        snippet_lines = sanitize_untrusted_content(chunk.source_snippet).split("\n") if chunk.source_snippet else []
         numbered = [
             f"{chunk.start_line + offset}: {line}"
             for offset, line in enumerate(snippet_lines)
@@ -96,7 +131,7 @@ class GraphRagContextBuilder:
             f"### [{chunk.file_path}:{chunk.start_line}-{chunk.end_line}] {chunk.qualified_name} ({chunk.symbol_type}, relation={relation}, hop={hop_distance})"
         ]
         if chunk.signature:
-            lines.append(f"Signature: {sanitize_untrusted_content(chunk.signature)}")
+            lines.append(f"Signature: {chunk.signature}")
         if chunk.route_metadata:
             methods = ",".join(chunk.route_metadata.get("methods", []))
             lines.append(f"Route: {methods} {chunk.route_metadata.get('path', '')}")
@@ -106,7 +141,7 @@ class GraphRagContextBuilder:
             lines.append(f"Callees: {', '.join(chunk.callees[:10])}")
         if numbered:
             lines.append("\n".join(numbered))
-        return "\n".join(lines)
+        return sanitize_untrusted_content("\n".join(lines))
 
     def build_context(
         self,
@@ -116,15 +151,22 @@ class GraphRagContextBuilder:
         repo_local_path: Path | None = None,
         max_hops: int = 2,
         max_context_tokens: int = 3500,
+        *,
+        source: SnapshotSource | None = None,
     ) -> BuiltRagContext:
         wrapper_overhead = count_tokens(f"{UNTRUSTED_OPEN_TAG}\n\n{UNTRUSTED_CLOSE_TAG}")
-        budget_remaining = max(max_context_tokens - wrapper_overhead, 64)
+        budget_remaining = max(max_context_tokens - wrapper_overhead, 0)
 
         readme_budget = min(500, budget_remaining // 4)
-        readme_block, readme_tokens = self._load_readme_snippet(repo_local_path, readme_budget)
+        readme = self._load_readme_snippet(repo_local_path, readme_budget, source)
 
         candidates: dict[str, tuple[float, int, str]] = {}
         queue: deque[tuple[str, int, float]] = deque()
+        modules_by_file = {
+            node["file_path"]: symbol_id
+            for symbol_id, node in graph.nodes(data=True)
+            if node.get("symbol_type") == "MODULE" and "file_path" in node
+        }
 
         for hit in seed_hits:
             sid = hit.chunk.symbol_id
@@ -159,18 +201,12 @@ class GraphRagContextBuilder:
                         chunks_by_symbol, candidates, best_hop, queue,
                     )
 
-            # Outgoing CALLS / IMPORTS / DEPENDS_ON / INHERITS (dependencies)
-            for succ in sorted(graph.successors(curr_id)):
-                edge_dict = graph.get_edge_data(curr_id, succ) or {}
-                for data in edge_dict.values():
-                    etype = data.get("edge_type", "")
-                    if etype not in DEPENDENCY_EDGE_TYPES:
-                        continue
-                    relation = f"DEPENDENCY:{etype}"
-                    self._consider_neighbor(
-                        succ, next_hop, seed_score, relation,
-                        chunks_by_symbol, candidates, best_hop, queue,
-                    )
+            module_id = modules_by_file.get(graph.nodes[curr_id].get("file_path"))
+            for dependency_id, edge_type in self._dependencies(graph, curr_id, module_id):
+                self._consider_neighbor(
+                    dependency_id, next_hop, seed_score, f"DEPENDENCY:{edge_type}",
+                    chunks_by_symbol, candidates, best_hop, queue,
+                )
 
         ranked_candidates = sorted(
             candidates.items(),
@@ -179,11 +215,14 @@ class GraphRagContextBuilder:
 
         selected: list[ContextNodeItem] = []
         blocks: list[str] = []
-        tokens_used = wrapper_overhead
+        readme_span = None
+        tokens_used = wrapper_overhead + (count_tokens(readme[0]) + 2 if readme else 0)
 
         for sid, (score, hop, relation) in ranked_candidates:
             chunk = chunks_by_symbol.get(sid)
             if chunk is None or chunk.symbol_type not in CHUNKABLE_SYMBOL_TYPES:
+                continue
+            if source is not None and not chunk.source_snippet:
                 continue
             block = self._format_chunk_block(chunk, relation=relation, hop_distance=hop)
             block_tokens = count_tokens(block) + 2
@@ -204,31 +243,30 @@ class GraphRagContextBuilder:
                     )
                 )
 
-        readme_included = False
-        if readme_block and (tokens_used + readme_tokens + 2 <= max_context_tokens):
-            blocks.append(readme_block)
-            tokens_used += readme_tokens + 2
-            readme_included = True
+        if readme:
+            blocks.append(readme[0])
+            readme_span = readme[1]
 
         while blocks:
             body = "\n\n".join(blocks)
             wrapped = f"{UNTRUSTED_OPEN_TAG}\n{body}\n{UNTRUSTED_CLOSE_TAG}"
             if count_tokens(wrapped) <= max_context_tokens:
                 break
-            removed = blocks.pop()
-            if readme_included and removed == readme_block:
-                readme_included = False
+            blocks.pop()
+            if readme_span is not None:
+                readme_span = None
             elif selected:
                 selected.pop()
 
-        body = "\n\n".join(blocks) if blocks else "No matching code symbols found in indexed repository."
+        body = "\n\n".join(blocks)
         wrapped = f"{UNTRUSTED_OPEN_TAG}\n{body}\n{UNTRUSTED_CLOSE_TAG}"
         final_tokens = count_tokens(wrapped)
         return BuiltRagContext(
             wrapped_context=wrapped,
             selected_nodes=selected,
             total_tokens=final_tokens,
-            readme_included=readme_included,
+            readme_included=readme_span is not None,
+            readme_span=readme_span,
         )
 
     def _consider_neighbor(

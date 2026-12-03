@@ -1,9 +1,13 @@
+import asyncio
 from dataclasses import dataclass
+import hashlib
 import json
 from pathlib import Path
 import re
+import tempfile
 import threading
 import time
+from zipfile import BadZipFile, ZipFile
 import faiss
 import numpy as np
 from rank_bm25 import BM25Okapi
@@ -11,12 +15,16 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import Settings, get_settings
+from backend.core.workspace import snapshot_rows
+from backend.ingestion.snapshot import SnapshotSource
 from backend.models.repository import CodeEdge, CodeSymbol, CommitSnapshot, Repository
 from backend.retrieval.chunker import SymbolChunk, build_symbol_chunks
 from backend.retrieval.embedder import BaseEmbedder, SentenceTransformerEmbedder
+from backend.temporal.snapshots import load_snapshots
 
 CAMEL_SPLIT_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 TOKEN_SPLIT_RE = re.compile(r"[A-Za-z0-9_]+")
+INDEX_FORMAT_VERSION = 2
 
 
 def tokenize_code(text: str) -> list[str]:
@@ -91,15 +99,30 @@ class RepositoryHybridIndex:
         return cls(repository_id, commit_sha, chunks, index, bm25, embedder)
 
     def save(self, base_dir: Path) -> None:
-        target_dir = base_dir / self.repository_id / self.commit_sha
+        target_file = self._cache_path(base_dir, self.repository_id, self.commit_sha, self.embedder)
+        target_dir = target_file.parent
         target_dir.mkdir(parents=True, exist_ok=True)
-        chunks_file = target_dir / "chunks.json"
-        chunks_file.write_text(
-            json.dumps([c.to_dict() for c in self.chunks]),
-            encoding="utf-8",
-        )
-        if self.faiss_index is not None:
-            faiss.write_index(self.faiss_index, str(target_dir / "faiss.index"))
+        with tempfile.NamedTemporaryFile(dir=target_dir, delete=False) as temp:
+            temp_path = Path(temp.name)
+        try:
+            with ZipFile(temp_path, "w") as archive:
+                archive.writestr("chunks.json", json.dumps([c.to_dict() for c in self.chunks]))
+                if self.faiss_index is not None:
+                    archive.writestr("faiss.index", faiss.serialize_index(self.faiss_index).tobytes())
+            try:
+                temp_path.replace(target_file)
+            except PermissionError:
+                # A reader can prevent replacement on Windows. Its complete index is reusable.
+                if self.load(base_dir, self.repository_id, self.commit_sha, self.embedder) is None:
+                    raise
+        finally:
+            temp_path.unlink(missing_ok=True)
+
+    @staticmethod
+    def _cache_path(base_dir: Path, repository_id: str, commit_sha: str, embedder: BaseEmbedder) -> Path:
+        model_id = embedder.cache_identity
+        model_key = hashlib.sha256(model_id.encode()).hexdigest()
+        return base_dir / repository_id / commit_sha / f"index-v{INDEX_FORMAT_VERSION}-{model_key}.zip"
 
     @classmethod
     def load(
@@ -109,18 +132,19 @@ class RepositoryHybridIndex:
         commit_sha: str,
         embedder: BaseEmbedder,
     ) -> "RepositoryHybridIndex | None":
-        target_dir = base_dir / repository_id / commit_sha
-        chunks_file = target_dir / "chunks.json"
-        if not chunks_file.exists():
+        target_file = cls._cache_path(base_dir, repository_id, commit_sha, embedder)
+        try:
+            with ZipFile(target_file) as archive:
+                raw_chunks = json.loads(archive.read("chunks.json"))
+                chunks = [SymbolChunk.from_dict(item) for item in raw_chunks]
+                if not chunks:
+                    return cls(repository_id, commit_sha, [], None, None, embedder)
+                vectors = np.frombuffer(archive.read("faiss.index"), dtype=np.uint8)
+                faiss_index = faiss.deserialize_index(vectors)
+        except (BadZipFile, KeyError, OSError, RuntimeError, TypeError, ValueError):
             return None
-        raw_chunks = json.loads(chunks_file.read_text(encoding="utf-8"))
-        chunks = [SymbolChunk.from_dict(item) for item in raw_chunks]
-        if not chunks:
-            return cls(repository_id, commit_sha, [], None, None, embedder)
-        index_file = target_dir / "faiss.index"
-        if not index_file.exists():
+        if faiss_index.ntotal != len(chunks):
             return None
-        faiss_index = faiss.read_index(str(index_file))
         tokenized = [tokenize_code(c.document_text) or ["empty"] for c in chunks]
         bm25 = BM25Okapi(tokenized)
         return cls(repository_id, commit_sha, chunks, faiss_index, bm25, embedder)
@@ -228,26 +252,17 @@ class HybridSearchService:
         repository_id: str,
         commit_sha: str | None = None,
     ) -> str | None:
+        indexed = select(CommitSnapshot.commit_sha).where(
+            CommitSnapshot.repository_id == repository_id,
+            CommitSnapshot.is_indexed.is_(True),
+        )
+        legacy = select(CodeSymbol.commit_sha).where(CodeSymbol.repository_id == repository_id)
         if commit_sha:
-            exists = (
-                await session.execute(
-                    select(CodeSymbol.commit_sha)
-                    .where(
-                        CodeSymbol.repository_id == repository_id,
-                        CodeSymbol.commit_sha == commit_sha,
-                    )
-                    .limit(1)
-                )
-            ).scalar_one_or_none()
-            return exists
-
+            indexed = indexed.where(CommitSnapshot.commit_sha == commit_sha)
+            legacy = legacy.where(CodeSymbol.commit_sha == commit_sha)
         resolved = (
             await session.execute(
-                select(CommitSnapshot.commit_sha)
-                .where(
-                    CommitSnapshot.repository_id == repository_id,
-                    CommitSnapshot.is_indexed.is_(True),
-                )
+                indexed
                 .order_by(desc(CommitSnapshot.committed_at), desc(CommitSnapshot.created_at))
                 .limit(1)
             )
@@ -255,13 +270,17 @@ class HybridSearchService:
         if resolved:
             return resolved
 
-        return (
-            await session.execute(
-                select(CodeSymbol.commit_sha)
-                .where(CodeSymbol.repository_id == repository_id)
-                .limit(1)
-            )
-        ).scalar_one_or_none()
+        resolved = (await session.execute(legacy.order_by(CodeSymbol.commit_sha).limit(1))).scalar_one_or_none()
+        if resolved or not commit_sha:
+            return resolved
+        repository = await session.get(Repository, repository_id)
+        if repository is None:
+            return None
+        try:
+            (snapshot,), _ = await load_snapshots(session, repository, [commit_sha])
+        except (LookupError, ValueError):
+            return None
+        return snapshot.sha
 
     async def build_and_store_index(
         self,
@@ -289,11 +308,19 @@ class HybridSearchService:
                 )
             )
         ).scalars().all()
+        if not symbols:
+            (snapshot,), _ = await load_snapshots(session, repo, [commit_sha])
+            symbols, edges = snapshot_rows(repository_id, snapshot)
 
         local_path = Path(repo.local_path) if repo.local_path else None
-        chunks = build_symbol_chunks(list(symbols), list(edges), local_path)
-        index = RepositoryHybridIndex.build(repository_id, commit_sha, chunks, self.embedder)
-        index.save(self.settings.indexes_storage_dir)
+        def build_index() -> RepositoryHybridIndex:
+            source = SnapshotSource(local_path, commit_sha, self.settings.max_file_size_bytes)
+            chunks = build_symbol_chunks(list(symbols), list(edges), source=source)
+            index = RepositoryHybridIndex.build(repository_id, commit_sha, chunks, self.embedder)
+            index.save(self.settings.indexes_storage_dir)
+            return index
+
+        index = await asyncio.to_thread(build_index)
         with self._lock:
             self._cache[(repository_id, commit_sha)] = index
         return index
@@ -310,7 +337,8 @@ class HybridSearchService:
         if cached is not None:
             return cached
 
-        loaded = RepositoryHybridIndex.load(
+        loaded = await asyncio.to_thread(
+            RepositoryHybridIndex.load,
             self.settings.indexes_storage_dir,
             repository_id,
             commit_sha,
@@ -337,6 +365,6 @@ class HybridSearchService:
         if not resolved_sha:
             raise LookupError(f"No indexed commit '{commit_sha or 'latest'}' found for repository '{repository_id}'")
         index = await self.get_or_build_index(session, repository_id, resolved_sha)
-        hits = index.search(query=query, top_k=top_k, symbol_types=symbol_types)
+        hits = await asyncio.to_thread(index.search, query, top_k, symbol_types)
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         return resolved_sha, hits, latency_ms

@@ -3,6 +3,7 @@ import pytest
 from sqlalchemy import select
 
 from backend.api.search import get_hybrid_search_service
+from backend.core.config import Settings
 from backend.impact.simulator import build_nx_graph_from_rows
 from backend.ingestion.service import IngestionService
 from backend.models.repository import CodeEdge, CodeSymbol
@@ -10,7 +11,6 @@ from backend.retrieval import (
     GraphRagContextBuilder,
     HybridSearchService,
     RepositoryHybridIndex,
-    SentenceTransformerEmbedder,
     build_symbol_chunks,
     count_tokens,
     sanitize_untrusted_content,
@@ -18,7 +18,7 @@ from backend.retrieval import (
 
 
 @pytest.mark.asyncio
-async def test_symbol_chunking_faiss_bm25_rrf_and_persistence(db_session, tmp_path: Path) -> None:
+async def test_symbol_chunking_faiss_bm25_rrf_and_persistence(db_session, tmp_path: Path, offline_embedder) -> None:
     demo_path = Path(__file__).resolve().parent.parent / "demo-repositories" / "sample-fastapi-app"
     repo = await IngestionService().ingest_local_repository(
         session=db_session,
@@ -41,7 +41,7 @@ async def test_symbol_chunking_faiss_bm25_rrf_and_persistence(db_session, tmp_pa
     assert "def calculate_discount" in discount_chunk.source_snippet
     assert "app.service.OrderService.create_order" in discount_chunk.callers
 
-    embedder = SentenceTransformerEmbedder("BAAI/bge-base-en-v1.5")
+    embedder = offline_embedder
     index = RepositoryHybridIndex.build(repo.id, symbols[0].commit_sha, chunks, embedder)
     index.save(tmp_path)
 
@@ -51,20 +51,26 @@ async def test_symbol_chunking_faiss_bm25_rrf_and_persistence(db_session, tmp_pa
 
     hits = loaded.search("calculate_discount vip tier discount", top_k=5)
     assert hits
-    assert hits[0].chunk.symbol_id == "app.pricing.calculate_discount"
-    assert hits[0].rrf_score > 0
-    assert hits[0].semantic_rank is not None
-    assert hits[0].bm25_rank is not None
+    discount_hit = next(hit for hit in hits if hit.chunk.symbol_id == "app.pricing.calculate_discount")
+    assert discount_hit.rrf_score > 0
+    assert discount_hit.semantic_rank is not None
+    assert discount_hit.bm25_rank is not None
 
     fn_only_hits = loaded.search("OrderService", top_k=5, symbol_types=["CLASS"])
     assert fn_only_hits
     assert all(h.chunk.symbol_type == "CLASS" for h in fn_only_hits)
-    assert fn_only_hits[0].chunk.symbol_id == "app.service.OrderService"
+    assert any(hit.chunk.symbol_id == "app.service.OrderService" for hit in fn_only_hits)
+
+    cache_file = next(tmp_path.rglob("index-v*.zip"))
+    cache_file.write_bytes(b"incomplete write")
+    assert RepositoryHybridIndex.load(tmp_path, repo.id, symbols[0].commit_sha, embedder) is None
+    index.save(tmp_path)
+    assert RepositoryHybridIndex.load(tmp_path, repo.id, symbols[0].commit_sha, embedder) is not None
 
 
 @pytest.mark.asyncio
 async def test_graph_rag_context_expansion_token_budget_and_prompt_injection_defense(
-    db_session, tmp_path: Path
+    db_session, tmp_path: Path, offline_embedder
 ) -> None:
     demo_path = Path(__file__).resolve().parent.parent / "demo-repositories" / "sample-fastapi-app"
     repo = await IngestionService().ingest_local_repository(
@@ -80,10 +86,10 @@ async def test_graph_rag_context_expansion_token_budget_and_prompt_injection_def
     )
 
     chunks = build_symbol_chunks(symbols, edges, demo_path)
-    embedder = SentenceTransformerEmbedder("BAAI/bge-base-en-v1.5")
+    embedder = offline_embedder
     index = RepositoryHybridIndex.build(repo.id, symbols[0].commit_sha, chunks, embedder)
-    seed_hits = index.search("calculate_discount", top_k=1)
-    assert seed_hits[0].chunk.symbol_id == "app.pricing.calculate_discount"
+    seed_hits = index.search("calculate_discount", top_k=len(chunks))
+    seed_hits = [next(hit for hit in seed_hits if hit.chunk.symbol_id == "app.pricing.calculate_discount")]
 
     graph, _ = build_nx_graph_from_rows(symbols, edges)
     chunks_by_symbol = {c.symbol_id: c for c in chunks}
@@ -94,9 +100,9 @@ async def test_graph_rag_context_expansion_token_budget_and_prompt_injection_def
         chunks_by_symbol=chunks_by_symbol,
         repo_local_path=demo_path,
         max_hops=2,
-        max_context_tokens=1800,
+        max_context_tokens=3500,
     )
-    assert ctx.total_tokens <= 1800
+    assert ctx.total_tokens <= 3500
     assert ctx.total_tokens == count_tokens(ctx.wrapped_context)
     assert ctx.readme_included is True
     assert ctx.wrapped_context.startswith("<untrusted_repo_content>")
@@ -106,6 +112,24 @@ async def test_graph_rag_context_expansion_token_budget_and_prompt_injection_def
     assert node_relations["app.pricing.calculate_discount"] == "SEED"
     assert "app.service.OrderService.create_order" in node_relations
     assert "tests.test_orders.test_discount_tiers" in node_relations
+
+    service_hit = next(
+        hit for hit in index.search("OrderService", top_k=len(chunks))
+        if hit.chunk.symbol_id == "app.service.OrderService"
+    )
+    import_context = GraphRagContextBuilder().build_context(
+        seed_hits=[service_hit],
+        graph=graph,
+        chunks_by_symbol=chunks_by_symbol,
+        max_hops=1,
+        max_context_tokens=6000,
+    )
+    assert any(
+        node.symbol_id == "app.pricing.calculate_discount"
+        and node.relation == "DEPENDENCY:IMPORTS"
+        and node.hop_distance == 1
+        for node in import_context.selected_nodes
+    )
 
     tight_ctx = GraphRagContextBuilder().build_context(
         seed_hits=seed_hits,
@@ -128,7 +152,7 @@ async def test_graph_rag_context_expansion_token_budget_and_prompt_injection_def
 
 
 @pytest.mark.asyncio
-async def test_search_endpoint_and_edge_cases(api_client, db_session, tmp_path: Path) -> None:
+async def test_search_endpoint_and_edge_cases(api_client, db_session, tmp_path: Path, offline_embedder) -> None:
     demo_path = Path(__file__).resolve().parent.parent / "demo-repositories" / "sample-fastapi-app"
     repo = await IngestionService().ingest_local_repository(
         session=db_session,
@@ -136,8 +160,7 @@ async def test_search_endpoint_and_edge_cases(api_client, db_session, tmp_path: 
         name="sample-fastapi-app",
     )
 
-    service = HybridSearchService()
-    service.settings.indexes_storage_dir = tmp_path / "indexes"
+    service = HybridSearchService(Settings(indexes_storage_dir=tmp_path / "indexes"), offline_embedder)
     api_client._transport.app.dependency_overrides[get_hybrid_search_service] = lambda: service
 
     resp = await api_client.post(

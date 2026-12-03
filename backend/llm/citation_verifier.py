@@ -1,12 +1,12 @@
 from collections import Counter, defaultdict
 from pathlib import Path
 import re
-from backend.ingestion.security import SecurityValidationError, assert_safe_path
+from backend.ingestion.snapshot import SnapshotSource
 from backend.models.repository import CodeSymbol
 from backend.retrieval.context_builder import README_CANDIDATES
 from backend.schemas.chat import CitationStatus, ClaimVerification, VerifiedCitation
 
-CITATION_RE = re.compile(r"\[([A-Za-z0-9_.\-/\\]+):(\d+)(?:-(\d+))?\]")
+CITATION_RE = re.compile(r"\[([^\[\]:\r\n]+):([0-9]{1,18})(?:-([0-9]{1,18}))?\]")
 BACKTICK_IDENT_RE = re.compile(r"`([A-Za-z_][A-Za-z0-9_.]*)`")
 INSUFFICIENT_PHRASE = "insufficient evidence in indexed repository"
 STATUS_SEVERITY_ORDER = {
@@ -31,12 +31,17 @@ class CitationVerifier:
         symbols: list[CodeSymbol],
         commit_sha: str,
         repo_local_path: Path | None = None,
+        *,
+        evidence_spans: list[tuple[str, int, int]] | None = None,
+        readme_span: tuple[str, int, int] | None = None,
     ) -> dict:
         file_line_bounds: dict[str, int] = {}
         symbols_by_file: dict[str, list[CodeSymbol]] = defaultdict(list)
         symbol_locations_by_name: dict[str, list[CodeSymbol]] = defaultdict(list)
 
         for sym in symbols:
+            if sym.commit_sha != commit_sha:
+                continue
             norm_path = _normalize_path(sym.file_path)
             prev_bound = file_line_bounds.get(norm_path, 0)
             if sym.end_line > prev_bound:
@@ -47,19 +52,23 @@ class CitationVerifier:
                 symbol_locations_by_name[sym.name].append(sym)
                 symbol_locations_by_name[sym.qualified_name].append(sym)
 
-        if repo_local_path and repo_local_path.exists():
-            resolved_root = repo_local_path.resolve()
+        if readme_span:
+            file_line_bounds[readme_span[0]] = readme_span[2]
+        elif repo_local_path is not None:
+            source = SnapshotSource(repo_local_path, commit_sha, 1_048_576)
             for readme_name in README_CANDIDATES:
-                candidate = resolved_root / readme_name
-                if not candidate.exists():
-                    continue
-                try:
-                    safe_path = assert_safe_path(resolved_root, candidate)
-                    if safe_path.is_file():
-                        line_count = max(len(safe_path.read_text(encoding="utf-8", errors="replace").splitlines()), 1)
-                        file_line_bounds[_normalize_path(readme_name)] = line_count
-                except (OSError, SecurityValidationError):
-                    continue
+                raw = source.read_text(readme_name)
+                if raw:
+                    file_line_bounds[readme_name] = len(raw.removesuffix("\n").split("\n"))
+
+        visible_spans: dict[str, list[tuple[int, int]]] | None = None
+        if evidence_spans is not None:
+            visible_spans = defaultdict(list)
+            for path, start, end in evidence_spans:
+                visible_spans[_normalize_path(path)].append((start, end))
+            if readme_span:
+                path, start, end = readme_span
+                visible_spans[path].append((start, end))
 
         all_citations: list[VerifiedCitation] = []
         claims: list[ClaimVerification] = []
@@ -68,13 +77,14 @@ class CitationVerifier:
 
         raw_segments = [seg.strip() for seg in re.split(r"(?:\r?\n)+", answer) if seg.strip()]
         for segment in raw_segments:
-            if segment.startswith("#"):
-                continue
             cleaned_seg = segment.lstrip("-* ").strip()
             if not cleaned_seg:
                 continue
 
-            if INSUFFICIENT_PHRASE in cleaned_seg.lower():
+            matches = list(CITATION_RE.finditer(cleaned_seg))
+            if not matches and cleaned_seg.startswith("#"):
+                continue
+            if not matches and INSUFFICIENT_PHRASE in cleaned_seg.lower():
                 claims.append(
                     ClaimVerification(
                         claim_text=cleaned_seg,
@@ -85,20 +95,33 @@ class CitationVerifier:
                 )
                 continue
 
-            matches = list(CITATION_RE.finditer(cleaned_seg))
             if matches:
+                locations = [
+                    (_normalize_path(m.group(1)), int(m.group(2)), int(m.group(3) or m.group(2)))
+                    for m in matches
+                ]
+                misplaced_symbol = None
+                for name in BACKTICK_IDENT_RE.findall(cleaned_seg):
+                    known = symbol_locations_by_name.get(name)
+                    if known and not any(
+                        path == _normalize_path(sym.file_path) and start <= sym.end_line and end >= sym.start_line
+                        for path, start, end in locations
+                        for sym in known
+                    ):
+                        misplaced_symbol = name
+                        break
                 seg_citations: list[VerifiedCitation] = []
-                for m in matches:
+                for m, (path, start, end) in zip(matches, locations):
                     cit = self._verify_single_citation(
                         raw_citation=m.group(0),
-                        raw_file=m.group(1),
-                        start_line=int(m.group(2)),
-                        end_line=int(m.group(3) or m.group(2)),
-                        claim_text=cleaned_seg,
+                        norm_file=path,
+                        start_line=start,
+                        end_line=end,
+                        misplaced_symbol=misplaced_symbol,
                         commit_sha=commit_sha,
                         file_line_bounds=file_line_bounds,
                         symbols_by_file=symbols_by_file,
-                        symbol_locations_by_name=symbol_locations_by_name,
+                        visible_spans=visible_spans,
                     )
                     seg_citations.append(cit)
                     all_citations.append(cit)
@@ -116,32 +139,27 @@ class CitationVerifier:
                     )
                 )
             else:
-                backticks = BACKTICK_IDENT_RE.findall(cleaned_seg)
-                has_code_ref = bool(backticks) or ".py" in cleaned_seg
-                if has_code_ref or not all_citations:
-                    claims.append(
-                        ClaimVerification(
-                            claim_text=cleaned_seg,
-                            status="INSUFFICIENT_EVIDENCE",
-                            citations=[],
-                            reason="Factual claim lacks a [file_path:start_line-end_line] citation",
-                        )
+                claims.append(
+                    ClaimVerification(
+                        claim_text=cleaned_seg,
+                        status="INSUFFICIENT_EVIDENCE",
+                        citations=[],
+                        reason="Claim lacks a [file_path:start_line-end_line] citation",
                     )
-                else:
-                    claims.append(
-                        ClaimVerification(
-                            claim_text=cleaned_seg,
-                            status="INFERRED",
-                            citations=[],
-                            reason="Synthesized summary statement without direct line citation",
-                        )
-                    )
+                )
+
+        if not claims:
+            claims.append(ClaimVerification(
+                claim_text=answer,
+                status="INSUFFICIENT_EVIDENCE",
+                reason="Response contains no verifiable claims",
+            ))
 
         counts = Counter[str]()
         for c in all_citations:
             counts[c.status] += 1
-        if not all_citations:
-            for cl in claims:
+        for cl in claims:
+            if not cl.citations:
                 counts[cl.status] += 1
 
         status_counts: dict[str, int] = {
@@ -170,16 +188,15 @@ class CitationVerifier:
     def _verify_single_citation(
         self,
         raw_citation: str,
-        raw_file: str,
+        norm_file: str,
         start_line: int,
         end_line: int,
-        claim_text: str,
+        misplaced_symbol: str | None,
         commit_sha: str,
         file_line_bounds: dict[str, int],
         symbols_by_file: dict[str, list[CodeSymbol]],
-        symbol_locations_by_name: dict[str, list[CodeSymbol]],
+        visible_spans: dict[str, list[tuple[int, int]]] | None,
     ) -> VerifiedCitation:
-        norm_file = _normalize_path(raw_file)
         max_lines = file_line_bounds.get(norm_file)
         if max_lines is None:
             return VerifiedCitation(
@@ -210,27 +227,28 @@ class CitationVerifier:
             s for s in overlapping if s.symbol_type in {"CLASS", "FUNCTION", "METHOD"}
         ]
 
-        # Detect if claim names a known repo symbol that is not present at the cited lines
-        mentioned_idents = BACKTICK_IDENT_RE.findall(claim_text)
-        for ident in mentioned_idents:
-            known_locs = symbol_locations_by_name.get(ident)
-            if not known_locs:
-                continue
-            matches_cited = any(
-                _normalize_path(loc.file_path) == norm_file
-                and not (loc.end_line < start_line or loc.start_line > end_line)
-                for loc in known_locs
+        if visible_spans is not None and not any(
+            start <= start_line <= end_line <= end for start, end in visible_spans.get(norm_file, [])
+        ):
+            return VerifiedCitation(
+                raw_citation=raw_citation,
+                file_path=norm_file,
+                start_line=start_line,
+                end_line=end_line,
+                status="INSUFFICIENT_EVIDENCE",
+                reason="Cited range was outside the evidence sent to the model",
             )
-            if not matches_cited:
-                return VerifiedCitation(
-                    raw_citation=raw_citation,
-                    file_path=norm_file,
-                    start_line=start_line,
-                    end_line=end_line,
-                    status="CONTRADICTED",
-                    reason=f"Symbol '{ident}' does not match cited location {norm_file}:{start_line}-{end_line}",
-                    matched_symbol_ids=[s.symbol_id for s in specific_overlapping],
-                )
+
+        if misplaced_symbol:
+            return VerifiedCitation(
+                raw_citation=raw_citation,
+                file_path=norm_file,
+                start_line=start_line,
+                end_line=end_line,
+                status="CONTRADICTED",
+                reason=f"Symbol '{misplaced_symbol}' does not match any cited location",
+                matched_symbol_ids=[s.symbol_id for s in specific_overlapping],
+            )
 
         if specific_overlapping:
             return VerifiedCitation(

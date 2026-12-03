@@ -37,6 +37,14 @@ dev = [
     "aiosqlite>=0.20.0",
 ]
 
+[tool.setuptools]
+package-dir = {backend = "."}
+packages = [
+    "backend", "backend.api", "backend.core", "backend.evaluation", "backend.graph",
+    "backend.impact", "backend.ingestion", "backend.llm", "backend.models", "backend.parsers",
+    "backend.retrieval", "backend.runtime", "backend.schemas", "backend.temporal",
+]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["../tests"]

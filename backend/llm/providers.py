@@ -2,7 +2,7 @@ from collections.abc import AsyncIterator
 import json
 import httpx
 
-from backend.llm.base import BaseLLMProvider, LLMConfigurationError, LLMProviderError
+from backend.llm.base import BaseLLMProvider, GeneratedAnswer, LLMConfigurationError, LLMProviderError
 
 
 class GeminiLLMProvider(BaseLLMProvider):
@@ -13,6 +13,20 @@ class GeminiLLMProvider(BaseLLMProvider):
             raise LLMConfigurationError("GEMINI_API_KEY is required for the gemini LLM provider")
         self.api_key = api_key.strip()
         self.default_model = default_model
+
+    async def generate_measured(self, system_prompt: str, user_prompt: str) -> GeneratedAnswer:
+        from google import genai
+        from google.genai import types
+
+        try:
+            async with genai.Client(api_key=self.api_key).aio as client:
+                response = await client.models.generate_content(
+                    model=self.default_model, contents=user_prompt,
+                    config=types.GenerateContentConfig(system_instruction=system_prompt, temperature=0, max_output_tokens=1200),
+                )
+                return GeneratedAnswer(response.text or "", getattr(response.usage_metadata, "total_token_count", None))
+        except Exception as exc:
+            raise LLMProviderError("Gemini evaluation request failed") from exc
 
     async def stream_chat(
         self,
@@ -59,6 +73,23 @@ class OpenAILLMProvider(BaseLLMProvider):
         self.api_key = (api_key or "not-required").strip()
         self.default_model = default_model
         self.base_url = base_url.strip() if base_url and base_url.strip() else None
+
+    async def generate_measured(self, system_prompt: str, user_prompt: str) -> GeneratedAnswer:
+        from openai import AsyncOpenAI
+
+        try:
+            async with AsyncOpenAI(api_key=self.api_key, base_url=self.base_url) as client:
+                response = await client.chat.completions.create(
+                    model=self.default_model, max_completion_tokens=1200,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                )
+                text = response.choices[0].message.content if response.choices else None
+                return GeneratedAnswer(text or "", getattr(response.usage, "total_tokens", None))
+        except Exception as exc:
+            raise LLMProviderError("OpenAI evaluation request failed") from exc
 
     async def stream_chat(
         self,
@@ -111,6 +142,24 @@ class OllamaLLMProvider(BaseLLMProvider):
         self.base_url = cleaned
         self.default_model = default_model
         self.timeout_seconds = timeout_seconds
+
+    async def generate_measured(self, system_prompt: str, user_prompt: str) -> GeneratedAnswer:
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                response = await client.post(f"{self.base_url}/api/chat", json={
+                    "model": self.default_model, "stream": False,
+                    "options": {"temperature": 0, "num_predict": 1200},
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                })
+                response.raise_for_status()
+                data = response.json()
+                counts = [data.get("prompt_eval_count"), data.get("eval_count")]
+                return GeneratedAnswer(data["message"]["content"], sum(counts) if all(type(n) is int for n in counts) else None)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            raise LLMProviderError("Ollama evaluation request failed") from exc
 
     async def stream_chat(
         self,

@@ -3,7 +3,7 @@ from dataclasses import asdict
 from pathlib import Path
 import shutil
 from git import Repo
-from sqlalchemy import delete, select
+from sqlalchemy import delete, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.core.config import Settings, get_settings
@@ -15,7 +15,8 @@ from backend.ingestion.git_extractor import (
 )
 from backend.ingestion.progress import make_status_event, progress_broker
 from backend.ingestion.scanner import scan_repository_files
-from backend.ingestion.security import validate_git_ref, validate_github_url
+from backend.ingestion.security import redact_secrets, validate_git_ref, validate_github_url
+from backend.ingestion.snapshot import SnapshotSource
 from backend.models.repository import (
     CodeEdge,
     CodeSymbol,
@@ -24,6 +25,7 @@ from backend.models.repository import (
     Repository,
 )
 from backend.parsers import ParsedFileResult, create_default_registry
+from backend.parsers.base import PARSE_CACHE_VERSION
 
 
 class IngestionService:
@@ -141,7 +143,7 @@ class IngestionService:
             extract_commit_history, repo_path
         )
         git_repo = await asyncio.to_thread(Repo, str(repo_path))
-        blob_shas = await asyncio.to_thread(get_head_blob_shas, git_repo)
+        blob_shas = await asyncio.to_thread(get_head_blob_shas, git_repo, head_sha)
 
         if active_branch and not repo_row.default_branch:
             repo_row.default_branch = active_branch
@@ -164,7 +166,7 @@ class IngestionService:
                     committed_at=c.committed_at,
                     parent_shas=c.parent_shas,
                     changed_files=c.changed_files,
-                    is_indexed=(c.commit_sha == head_sha),
+                    is_indexed=False,
                 )
             )
         await session.commit()
@@ -178,7 +180,7 @@ class IngestionService:
             self.settings.max_repo_size_mb,
             self.settings.max_file_size_bytes,
             self.settings.max_repo_files,
-            True,
+            False,
         )
 
         cached_result = await session.execute(
@@ -189,24 +191,31 @@ class IngestionService:
         }
 
         parsed_files: list[ParsedFileResult] = []
+        source = await asyncio.to_thread(SnapshotSource, repo_path, head_sha, self.settings.max_file_size_bytes)
         for sf in scanned_files:
             parser = self.parser_registry.get_for_path(sf.rel_path)
-            if parser is None or sf.content is None:
-                continue
             blob_sha = blob_shas.get(sf.rel_path)
-            cached_entry = cache_map.get((blob_sha, sf.rel_path)) if blob_sha else None
-            if cached_entry is not None:
+            if parser is None or not blob_sha:
+                continue
+            cached_entry = cache_map.get((blob_sha, sf.rel_path))
+            if cached_entry is not None and cached_entry.parsed_payload.get("version") == PARSE_CACHE_VERSION:
                 parsed = ParsedFileResult.from_dict(cached_entry.parsed_payload)
             else:
-                parsed = parser.parse_file(sf.rel_path, sf.content)
-                if blob_sha:
+                content = await asyncio.to_thread(source.read_text, sf.rel_path)
+                if content is None:
+                    continue
+                parsed = parser.parse_file(sf.rel_path, redact_secrets(content))
+                payload = {**parsed.to_dict(), "version": PARSE_CACHE_VERSION}
+                if cached_entry is not None:
+                    cached_entry.parsed_payload = payload
+                else:
                     session.add(
                         FileBlobCache(
                             repository_id=repo_row.id,
                             blob_sha=blob_sha,
                             file_path=sf.rel_path,
                             language=sf.language,
-                            parsed_payload=parsed.to_dict(),
+                            parsed_payload=payload,
                         )
                     )
             parsed_files.append(parsed)
@@ -285,6 +294,13 @@ class IngestionService:
         repo_row.status = "ready"
         repo_row.progress = 100
         repo_row.status_message = "Ingestion and graph build complete"
+        repo_row.error_message = None
+        snapshot = await session.scalar(select(CommitSnapshot).where(
+            CommitSnapshot.repository_id == repo_row.id,
+            CommitSnapshot.commit_sha == head_sha,
+        ))
+        if snapshot is not None:
+            snapshot.is_indexed = True
         await session.commit()
         await session.refresh(repo_row)
 
@@ -331,6 +347,11 @@ class IngestionService:
         repo_row: Repository,
         error_message: str,
     ) -> None:
+        repository_id = inspect(repo_row).identity[0]
+        await session.rollback()
+        repo_row = await session.get(Repository, repository_id)
+        if repo_row is None:
+            return
         repo_row.status = "failed"
         repo_row.error_message = error_message
         repo_row.status_message = "Ingestion failed"

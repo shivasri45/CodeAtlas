@@ -1,5 +1,12 @@
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class GeneratedAnswer:
+    text: str
+    total_tokens: int | None = None
 
 
 class LLMConfigurationError(ValueError):
@@ -40,3 +47,6 @@ class BaseLLMProvider(ABC):
         ):
             chunks.append(token)
         return "".join(chunks)
+
+    async def generate_measured(self, system_prompt: str, user_prompt: str) -> GeneratedAnswer:
+        return GeneratedAnswer(await self.generate(system_prompt, user_prompt))

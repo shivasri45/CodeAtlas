@@ -1,0 +1,144 @@
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Braces, CircleStop, FileCode2, MessageSquareText, Network, Send, ShieldCheck } from 'lucide-react'
+import GraphCanvas from '../components/GraphCanvas'
+import { Button, Note } from '../components/ui/primitives'
+import { errorText, json, sse } from '../lib/api'
+import type { Impact, Location, Repository, Verification, Workspace } from '../lib/types'
+
+const SourceEditor = lazy(() => import('../components/SourceEditor'))
+type Turn = { question: string; answer: string; verification?: Verification; error?: string; finished: boolean }
+
+export default function Intelligence({ workspace, repo, revision, repositoryPath, location, onLocation, impact, theme }: {
+  workspace?: Workspace; repo?: Repository; revision: string; repositoryPath: string
+  location?: Location; onLocation: (location: Location) => void; impact?: Impact; theme: string
+}) {
+  const [sizes, setSizes] = useState([31, 38, 31])
+  const layout = useRef<HTMLDivElement>(null)
+  const [question, setQuestion] = useState('')
+  const [turns, setTurns] = useState<Turn[]>([])
+  const [pending, setPending] = useState(false)
+  const controller = useRef<AbortController>()
+  const transcript = useRef<HTMLDivElement>(null)
+  const direct = useMemo(() => impact?.directly_affected.map(item => item.symbol_id) || [], [impact])
+  const transitive = useMemo(() => impact?.transitively_affected.map(item => item.symbol_id) || [], [impact])
+  const files = useMemo(() => [...new Set(workspace?.nodes.map(node => node.file_path) || [])].sort(), [workspace])
+  const nodeCount = workspace?.nodes.length ?? 0
+
+  useEffect(() => () => controller.current?.abort(), [])
+  useEffect(() => {
+    if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight
+  }, [turns])
+
+  function resize(boundary: number, delta: number, original: number[]) {
+    const amount = Math.min(original[boundary + 1] - 16, Math.max(16 - original[boundary], delta))
+    const next = [...original]
+    next[boundary] += amount
+    next[boundary + 1] -= amount
+    setSizes(next)
+  }
+
+  function sash(boundary: number) {
+    return <div role="separator" aria-label={boundary === 0 ? 'Resize graph and source' : 'Resize source and chat'}
+      aria-orientation="vertical" tabIndex={0} className="sash"
+      onKeyDown={event => {
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          event.preventDefault()
+          resize(boundary, event.key === 'ArrowLeft' ? -2 : 2, sizes)
+        }
+      }}
+      onPointerDown={event => {
+        const element = event.currentTarget
+        const width = layout.current?.clientWidth || 1
+        const start = event.clientX
+        const original = sizes
+        element.setPointerCapture(event.pointerId)
+        const move = (next: PointerEvent) => resize(boundary, 100 * (next.clientX - start) / width, original)
+        const finish = () => element.removeEventListener('pointermove', move)
+        element.addEventListener('pointermove', move)
+        element.addEventListener('lostpointercapture', finish, { once: true })
+      }} />
+  }
+
+  async function ask(event: React.FormEvent) {
+    event.preventDefault()
+    if (!question.trim() || !repo || !workspace || pending) return
+    const text = question.trim()
+    const current = new AbortController()
+    controller.current = current
+    setPending(true)
+    setQuestion('')
+    setTurns(previous => [...previous, { question: text, answer: '', finished: false }])
+    const update = (change: (turn: Turn) => Turn) => setTurns(previous =>
+      previous.map((turn, index) => index === previous.length - 1 ? change(turn) : turn),
+    )
+    let completed = false
+    try {
+      await sse('/api/chat', json({ repository_id: repo.id, commit_sha: workspace.commit_sha, query: text }, current.signal),
+        (event, data) => {
+          if (event === 'token') update(turn => ({ ...turn, answer: turn.answer + (data as { token: string }).token }))
+          if (event === 'citations') update(turn => ({ ...turn, verification: data as Verification }))
+          if (event === 'error') throw new Error((data as { detail: string }).detail)
+          if (event === 'done') { completed = true; update(turn => ({ ...turn, finished: true })) }
+        })
+      if (!completed && !current.signal.aborted) update(turn => ({ ...turn, error: 'The response stream ended before verification.' }))
+    } catch (cause) {
+      update(turn => ({ ...turn, error: current.signal.aborted ? 'Answer stopped.' : errorText(cause) }))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return <>
+    <div className="page-title intelligence-title"><div><h1>Intelligence workspace</h1><p>Trace dependencies, inspect source, and verify answers against the selected commit.</p></div>
+      {impact && <span className="pill warning"><Network size={14} />{impact.risk_level} impact overlay</span>}</div>
+    <div className="split-panes" ref={layout} style={{ gridTemplateColumns: sizes.map(value => 'minmax(0,' + value + 'fr)').join(' 7px ') }}>
+      <section className="surface pane">
+        <header className="pane-header"><Network size={17} /><h2>Code graph</h2>{nodeCount > 0 && <span>{nodeCount} indexed</span>}</header>
+        {workspace ? <GraphCanvas nodes={workspace.nodes} edges={workspace.edges} onNode={onLocation} light={theme === 'light'}
+          direct={direct} transitive={transitive} /> : <Note>Import or select a repository to explore its graph.</Note>}
+      </section>
+      {sash(0)}
+      <section className="surface pane">
+        <header className="pane-header"><FileCode2 size={17} /><h2>Source</h2>
+          {files.length > 0 && <select aria-label="Open file" value={location?.file_path || ''}
+            onChange={event => { if (event.target.value) onLocation({ file_path: event.target.value, start_line: 1, end_line: 1 }) }}>
+            <option value="">Choose file</option>
+            {location && !files.includes(location.file_path) && <option value={location.file_path}>{location.file_path}</option>}
+            {files.map(file => <option value={file} key={file}>{file}</option>)}
+          </select>}
+        </header>
+        <div className="editor-pane"><Suspense fallback={<Note>Loading code editor…</Note>}>
+          <SourceEditor location={location} repositoryPath={repositoryPath} revision={workspace?.commit_sha || revision} theme={theme} />
+        </Suspense></div>
+      </section>
+      {sash(1)}
+      <section className="surface pane chat-pane">
+        <header className="pane-header"><MessageSquareText size={17} /><h2>Evidence chat</h2><ShieldCheck size={17} className="chat-shield" /></header>
+        <div className="chat-transcript" ref={transcript} aria-live="polite">
+          {!turns.length && <div className="pane-empty"><Braces size={30} /><h3>Ask about the code</h3>
+            <p>Answers stream with citations you can open in the source pane.</p></div>}
+          {turns.map((turn, index) => <article className="chat-turn" key={index}>
+            <p className="user-message">{turn.question}</p>
+            <p className="rich-text">{turn.answer || (!turn.error && !turn.finished ? 'Looking for evidence…' : '')}</p>
+            {turn.error && <Note error>{turn.error}</Note>}
+            {turn.verification?.citations.map((citation, citationIndex) => (
+              <button className={'citation ' + (citation.status === 'SOURCE_SUPPORTED' ? 'verified' : 'unverified')}
+                key={citationIndex} title={citation.reason} onClick={() => onLocation(citation)}>
+                {citation.status === 'SOURCE_SUPPORTED' ? 'Verified' : citation.status.replaceAll('_', ' ').toLowerCase()} · {citation.raw_citation}
+              </button>
+            ))}
+            {(turn.verification?.claims.filter(claim => claim.status === 'INSUFFICIENT_EVIDENCE').length ?? 0) > 0 &&
+              <small className="unverified-note">Some claims lack indexed evidence.</small>}
+          </article>)}
+        </div>
+        <form className="chat-compose" onSubmit={event => void ask(event)}>
+          <textarea maxLength={4000} rows={2} value={question} onChange={event => setQuestion(event.target.value)}
+            placeholder="Ask a question about this commit…" aria-label="Question"
+            onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} />
+          {pending ? <Button aria-label="Stop answer" onClick={() => controller.current?.abort()}><CircleStop size={17} /></Button>
+            : <Button type="submit" aria-label="Send question" disabled={!question.trim() || !workspace}><Send size={17} /></Button>}
+        </form>
+      </section>
+    </div>
+  </>
+}

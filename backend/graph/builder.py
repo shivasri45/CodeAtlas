@@ -1,8 +1,13 @@
+from __future__ import annotations
+
 from collections import deque
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 import networkx as nx
-from backend.ingestion.git_extractor import CoChangeEdgeData
 from backend.parsers.base import ImportInfo, ParsedFileResult, ParsedSymbol
+
+if TYPE_CHECKING:
+    from backend.ingestion.git_extractor import CoChangeEdgeData
 
 PYTHON_BUILTINS = frozenset({
     "abs", "all", "any", "ascii", "bin", "bool", "breakpoint", "bytearray", "bytes",

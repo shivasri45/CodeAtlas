@@ -149,5 +149,8 @@ def assert_safe_path(root: Path, candidate: Path) -> Path:
 def redact_secrets(text: str) -> str:
     redacted = text
     for pattern, replacement in SECRET_CONTENT_PATTERNS:
-        redacted = pattern.sub(replacement, redacted)
+        redacted = pattern.sub(
+            lambda match: replacement + "\n" * match.group(0).count("\n"),
+            redacted,
+        )
     return redacted

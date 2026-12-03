@@ -2,6 +2,8 @@ from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+PARSE_CACHE_VERSION = 5
+
 
 @dataclass(slots=True)
 class ParameterInfo:
@@ -55,6 +57,14 @@ class ParsedSymbol:
     base_classes: list[str] = field(default_factory=list)
     parent_symbol_id: str | None = None
     local_var_types: dict[str, str] = field(default_factory=dict)
+    structural_hash: str | None = None
+    comparison_source_hash: str | None = None
+    rename_signature: str | None = None
+    rename_body_hash: str | None = None
+    rename_tokens: list[str] = field(default_factory=list)
+    body_nodes: int = 0
+    body_start_line: int | None = None
+    definition_line: int | None = None
 
 
 @dataclass(slots=True)
@@ -66,6 +76,7 @@ class ParsedFileResult:
     imports: list[ImportInfo] = field(default_factory=list)
     calls: list[CallSiteInfo] = field(default_factory=list)
     router_prefixes: dict[str, str] = field(default_factory=dict)
+    architecture_imports: list[ImportInfo] | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -83,6 +94,7 @@ class ParsedFileResult:
         ]
         imports = [ImportInfo(**i) for i in data.get("imports", [])]
         calls = [CallSiteInfo(**c) for c in data.get("calls", [])]
+        architecture_imports = data.get("architecture_imports")
         return cls(
             file_path=data["file_path"],
             module_name=data["module_name"],
@@ -91,6 +103,10 @@ class ParsedFileResult:
             imports=imports,
             calls=calls,
             router_prefixes=data.get("router_prefixes", {}),
+            architecture_imports=(
+                [ImportInfo(**entry) for entry in architecture_imports]
+                if architecture_imports is not None else None
+            ),
         )
 
 

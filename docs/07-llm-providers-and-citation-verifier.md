@@ -9,5 +9,5 @@
 
 ## Citation & Hallucination Verifier
 - [`SYSTEM_PROMPT`](../backend/llm/prompts.py): Enforces `<untrusted_repo_content>` data-only treatment, `[file_path:start_line-end_line]` citation format, and explicit `"Insufficient evidence in indexed repository"` fallback.
-- [`CitationVerifier`](../backend/llm/citation_verifier.py): Validates every citation and claim against indexed `CodeSymbol` records for the target `commit_sha`, classifying into `SOURCE_SUPPORTED`, `INFERRED`, `CONTRADICTED`, and `INSUFFICIENT_EVIDENCE`.
-- `POST /api/chat` ([`backend/api/chat.py`](../backend/api/chat.py)): Streams `context`, `token`, `citations`, and `done` SSE events.
+- [`CitationVerifier`](../backend/llm/citation_verifier.py) checks a citation's file, line range, and referenced indexed symbols for the selected commit. Chat also checks that the cited range was included in the model's context. `SOURCE_SUPPORTED` records a matching AST location. `INFERRED` marks valid source locations outside an indexed function or class, such as a README excerpt.
+- `POST /api/chat` ([`backend/api/chat.py`](../backend/api/chat.py)) streams `context`, `token`, `citations`, and `done` SSE events on success. A provider failure during streaming emits an `error` event. Set `RAG_TOP_K` and `RAG_MAX_CONTEXT_TOKENS` to change the defaults used when a request omits those fields.

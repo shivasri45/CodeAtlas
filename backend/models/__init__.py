@@ -5,6 +5,7 @@ from backend.models.repository import (
     FileBlobCache,
     Repository,
 )
+from backend.models.runtime import RuntimeReport
 
 __all__ = [
     "Repository",
@@ -12,4 +13,5 @@ __all__ = [
     "CodeSymbol",
     "CodeEdge",
     "FileBlobCache",
+    "RuntimeReport",
 ]

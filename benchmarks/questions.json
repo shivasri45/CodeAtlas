@@ -1,0 +1,667 @@
+{
+  "version": "pallets-python-v1",
+  "repositories": {
+    "itsdangerous": "https://github.com/pallets/itsdangerous.git",
+    "markupsafe": "https://github.com/pallets/markupsafe.git"
+  },
+  "questions": [
+    {
+      "id": "q01",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "qa",
+      "question": "How does the URL-safe serializer decide whether to compress the serialized payload?",
+      "reference_answer": "It uses zlib only when compression saves more than the marker costs, then marks compressed data with a leading dot.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.url_safe.URLSafeSerializerMixin.dump_payload",
+          "file_path": "src/itsdangerous/url_safe.py",
+          "start_line": 59,
+          "end_line": 61,
+          "sha256": "eb83817273fa332335a7047abbdfb13b42acb17bde4811b7680b09c68b760f77"
+        }
+      ]
+    },
+    {
+      "id": "q02",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "qa",
+      "question": "How does a URL-safe payload advertise that it needs decompression on read?",
+      "reference_answer": "A leading dot is removed before base64 decoding and triggers zlib decompression.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.url_safe.URLSafeSerializerMixin.load_payload",
+          "file_path": "src/itsdangerous/url_safe.py",
+          "start_line": 31,
+          "end_line": 33,
+          "sha256": "cb549328a57aca3e657ad409ed6e8197a76ec9d66012e64e2a8311ca3cf2abb0"
+        }
+      ]
+    },
+    {
+      "id": "q03",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "qa",
+      "question": "What does the default compact JSON serializer do about separator whitespace?",
+      "reference_answer": "Its default separators are a comma and colon with no added spaces.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous._json._CompactJSON.dumps",
+          "file_path": "src/itsdangerous/_json.py",
+          "start_line": 16,
+          "end_line": 18,
+          "sha256": "3ec16457ab828588172ad27b69748af5a47a41fba65b953ae2752b435d24e853"
+        }
+      ]
+    },
+    {
+      "id": "q04",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "qa",
+      "question": "How are bytes passed to the helper that normalizes text left unchanged?",
+      "reference_answer": "want_bytes encodes Python strings and returns other supplied bytes unchanged.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.encoding.want_bytes",
+          "file_path": "src/itsdangerous/encoding.py",
+          "start_line": 13,
+          "end_line": 15,
+          "sha256": "e4bfc0521d4e4d2c8edaa69f3d8c171d915d5398934c6e3427792c3ec13a1e8e"
+        }
+      ]
+    },
+    {
+      "id": "q05",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "qa",
+      "question": "How is missing padding handled before decoding URL-safe base64 input?",
+      "reference_answer": "base64_decode computes the missing padding from the input length and appends equals signs before decoding.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.encoding.base64_decode",
+          "file_path": "src/itsdangerous/encoding.py",
+          "start_line": 32,
+          "end_line": 34,
+          "sha256": "932d00b1d46aa430f644cf67e8615abaac8999e87c4ba5cfe5e4070de803ef5f"
+        }
+      ]
+    },
+    {
+      "id": "q06",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "qa",
+      "question": "How does a bare signer return both the original value and its signature?",
+      "reference_answer": "Signer.sign concatenates the original byte value, the configured separator, and the computed signature.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.signer.Signer.sign",
+          "file_path": "src/itsdangerous/signer.py",
+          "start_line": 224,
+          "end_line": 225,
+          "sha256": "68752c4c2f7cc8b912fb1d0299d712a076ee57bdb298400a32b110d2089d6ad8"
+        }
+      ]
+    },
+    {
+      "id": "q07",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "qa",
+      "question": "Which key does a Signer use when asked for its single secret_key, after key rotation?",
+      "reference_answer": "The single-key property returns the last configured secret key.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.signer.Signer.secret_key",
+          "file_path": "src/itsdangerous/signer.py",
+          "start_line": 179,
+          "end_line": 180,
+          "sha256": "49e74efb6ce71f25dbf882cb3d32cbd5c71080d82ca5e79440f21ee49be141eb"
+        }
+      ]
+    },
+    {
+      "id": "q08",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "qa",
+      "question": "Which configured keys can validate a plain signature after rotation?",
+      "reference_answer": "Signer.verify_signature tries the configured keys in reverse order and accepts the first key that verifies.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.signer.Signer.verify_signature",
+          "file_path": "src/itsdangerous/signer.py",
+          "start_line": 235,
+          "end_line": 237,
+          "sha256": "f22d5fd48b577d9fe2dbd10e8ca41b3d16150a1d9eb0fb34edf829903f05dd09"
+        }
+      ]
+    },
+    {
+      "id": "q09",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "qa",
+      "question": "How can a caller retrieve the bytes from a failed signature exception?",
+      "reference_answer": "BadSignature preserves the supplied payload on the exception instance.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.exc.BadSignature.__init__",
+          "file_path": "src/itsdangerous/exc.py",
+          "start_line": 32,
+          "end_line": 33,
+          "sha256": "ee2061310521156b6ed8d0554cd4a3ac5943597267e1b9c005261f7081ef9f4f"
+        }
+      ]
+    },
+    {
+      "id": "q10",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "qa",
+      "question": "What time representation is used when converting signing timestamps to datetimes?",
+      "reference_answer": "They are converted to timezone-aware UTC datetimes.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.timed.TimestampSigner.timestamp_to_datetime",
+          "file_path": "src/itsdangerous/timed.py",
+          "start_line": 42,
+          "end_line": 43,
+          "sha256": "1e212f9688e27e2d3367ab62dbc40682645f099beba29f88416c8ac5fe9eeff8"
+        }
+      ]
+    },
+    {
+      "id": "q11",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "qa",
+      "question": "How does timestamp validation handle a signature dated in the future when a maximum age is set?",
+      "reference_answer": "A negative age raises SignatureExpired.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.timed.TimestampSigner.unsign",
+          "file_path": "src/itsdangerous/timed.py",
+          "start_line": 147,
+          "end_line": 149,
+          "sha256": "2b476bdcecd3ddea56919854c238eee785688941ae9770970a2dc0683376a86e"
+        }
+      ]
+    },
+    {
+      "id": "q12",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "qa",
+      "question": "What routine creates the configured signer instance with the serializer's salt and secret keys?",
+      "reference_answer": "Serializer.make_signer builds the configured signer with its secret keys, selected salt and signer keyword arguments.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.serializer.Serializer.make_signer",
+          "file_path": "src/itsdangerous/serializer.py",
+          "start_line": 286,
+          "end_line": 287,
+          "sha256": "70972bf144888e5f92c69508ee9fd385275cf6460048a8a707c64440e3e2062b"
+        }
+      ]
+    },
+    {
+      "id": "q13",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "qa",
+      "question": "What does the unsafe load interface return when the signature cannot be verified?",
+      "reference_answer": "The result pairs a negative validity indicator with a decoded payload when enough data is available, otherwise with None.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.serializer.Serializer._loads_unsafe_impl",
+          "file_path": "src/itsdangerous/serializer.py",
+          "start_line": 385,
+          "end_line": 397,
+          "sha256": "3c2708209b7376a5e4ebdb73f7425f1e372df04768a307818edae8ac5d4dce8e"
+        }
+      ]
+    },
+    {
+      "id": "q14",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "temporal",
+      "question": "At release 2.2.0, what mechanism provides the deprecated package version attribute?",
+      "reference_answer": "Module __getattr__ emits a deprecation warning and looks the version up through importlib.metadata.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.__getattr__",
+          "file_path": "src/itsdangerous/__init__.py",
+          "start_line": 31,
+          "end_line": 37,
+          "sha256": "8f5515c48afe165e97e2e79844e6679ac21ef0e530d544317fd487dade84346d"
+        }
+      ],
+      "base_commit": "49d263f60b6f78df8924be51262eeb5216ab1468"
+    },
+    {
+      "id": "q15",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "temporal",
+      "question": "In ItsDangerous 2.2.0, when is the default SHA-1 callable actually resolved?",
+      "reference_answer": "The lazy wrapper resolves hashlib.sha1 when called rather than at module import.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.signer._lazy_sha1",
+          "file_path": "src/itsdangerous/signer.py",
+          "start_line": 44,
+          "end_line": 45,
+          "sha256": "b00211841df11100392e0c20fea78651bc3f97704f88e8c6b9ca47ba5947525e"
+        }
+      ],
+      "base_commit": "49d263f60b6f78df8924be51262eeb5216ab1468"
+    },
+    {
+      "id": "q16",
+      "repository": "itsdangerous",
+      "commit": "49d263f60b6f78df8924be51262eeb5216ab1468",
+      "release": "2.1.2",
+      "kind": "temporal",
+      "question": "In 2.1.2, how is the default signer digest exposed on the Signer class?",
+      "reference_answer": "Signer sets default_digest_method to a staticmethod around hashlib.sha1.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.signer.Signer",
+          "file_path": "src/itsdangerous/signer.py",
+          "start_line": 85,
+          "end_line": 158,
+          "sha256": "35d3b95f756643bd7779a022ff006cc41d17193ad7e063106fb8c14d71b0fc85"
+        }
+      ],
+      "base_commit": "bfafa6541acd8c7573661d6b1545ff8e8133a43e"
+    },
+    {
+      "id": "q17",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "impact",
+      "question": "Inside the Signer class only, what direct caller would a breaking change to Signer.get_signature affect? Return the affected qualified symbols.",
+      "reference_answer": "Signer.sign directly invokes Signer.get_signature. Signature verification uses the configured algorithm's verification method.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.signer.Signer.sign",
+          "file_path": "src/itsdangerous/signer.py",
+          "start_line": 224,
+          "end_line": 225,
+          "sha256": "68752c4c2f7cc8b912fb1d0299d712a076ee57bdb298400a32b110d2089d6ad8"
+        }
+      ],
+      "impact_symbols": [
+        "src.itsdangerous.signer.Signer.sign"
+      ]
+    },
+    {
+      "id": "q18",
+      "repository": "itsdangerous",
+      "commit": "096c8d42545d3b68ea21a4f890fb2b2d8979c0bd",
+      "release": "2.2.0",
+      "kind": "qa",
+      "question": "What is the byte order used by the integer-to-bytes encoding helper?",
+      "reference_answer": "It uses the module's big-endian integer packer and removes leading zero bytes.",
+      "evidence": [
+        {
+          "symbol_id": "src.itsdangerous.encoding.int_to_bytes",
+          "file_path": "src/itsdangerous/encoding.py",
+          "start_line": 49,
+          "end_line": 50,
+          "sha256": "2c4f83244e6f77cf3d03f30434179e1a47ce75ed57f95ef55d17970bf8f5dd0c"
+        }
+      ]
+    },
+    {
+      "id": "q19",
+      "repository": "markupsafe",
+      "commit": "28ace20b140d15c083e1cbc163ee6b7778ba098c",
+      "release": "3.0.2",
+      "kind": "qa",
+      "question": "Which characters are replaced by the Python fallback implementation for escaping plain strings?",
+      "reference_answer": "It escapes ampersand, greater-than, less-than, single quote and double quote.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe._native._escape_inner",
+          "file_path": "src/markupsafe/_native.py",
+          "start_line": 2,
+          "end_line": 8,
+          "sha256": "b48f7c53c36073ecaac09a771eb1bc5b7ce33192310698e0f04b6a4571c6d03f"
+        }
+      ]
+    },
+    {
+      "id": "q20",
+      "repository": "markupsafe",
+      "commit": "28ace20b140d15c083e1cbc163ee6b7778ba098c",
+      "release": "3.0.2",
+      "kind": "qa",
+      "question": "When an object already declares its own HTML representation, how does escape handle it?",
+      "reference_answer": "It calls the object's __html__ and wraps that result as Markup.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe.escape",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 42,
+          "end_line": 44,
+          "sha256": "6d5569e00991d5f66303a623d149f22ecb46d02036b2c5ae5e469a6b131201de"
+        }
+      ]
+    },
+    {
+      "id": "q21",
+      "repository": "markupsafe",
+      "commit": "28ace20b140d15c083e1cbc163ee6b7778ba098c",
+      "release": "3.0.2",
+      "kind": "qa",
+      "question": "What does escaping an optional value return if it is None?",
+      "reference_answer": "escape_silent returns an empty Markup value for None.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe.escape_silent",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 57,
+          "end_line": 59,
+          "sha256": "6521be57c4ee6a945565584168271485949e3f9b28482dcc253ceaf3abcebf29"
+        }
+      ]
+    },
+    {
+      "id": "q22",
+      "repository": "markupsafe",
+      "commit": "28ace20b140d15c083e1cbc163ee6b7778ba098c",
+      "release": "3.0.2",
+      "kind": "qa",
+      "question": "Which conversion preserves an already-safe object instead of losing its Markup type?",
+      "reference_answer": "soft_str returns existing strings and string subclasses unchanged and converts other types using str.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe.soft_str",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 77,
+          "end_line": 79,
+          "sha256": "8eee19c179d888f132f0a5aa51b1abce337281c1d2d261a1e4e06effb7d763f0"
+        }
+      ]
+    },
+    {
+      "id": "q23",
+      "repository": "markupsafe",
+      "commit": "28ace20b140d15c083e1cbc163ee6b7778ba098c",
+      "release": "3.0.2",
+      "kind": "qa",
+      "question": "When constructing Markup from bytes, what does the constructor do with an explicitly supplied encoding?",
+      "reference_answer": "It passes the input, encoding and error handling arguments to the string superclass.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe.Markup.__new__",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 130,
+          "end_line": 131,
+          "sha256": "0c6af735ea60f5ca2c20755dd801b68fd436284912aa582f1ad36a76917d5a47"
+        }
+      ]
+    },
+    {
+      "id": "q24",
+      "repository": "markupsafe",
+      "commit": "28ace20b140d15c083e1cbc163ee6b7778ba098c",
+      "release": "3.0.2",
+      "kind": "qa",
+      "question": "How does Markup keep concatenation safe when the right operand is an ordinary string?",
+      "reference_answer": "The right operand is escaped, concatenated, and wrapped back into the current Markup type.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe.Markup.__add__",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 137,
+          "end_line": 139,
+          "sha256": "21bc2a3aec7bcd03e9980cadb8e0116f2923a803b1d3e2de31a70533ac062604"
+        }
+      ]
+    },
+    {
+      "id": "q25",
+      "repository": "markupsafe",
+      "commit": "28ace20b140d15c083e1cbc163ee6b7778ba098c",
+      "release": "3.0.2",
+      "kind": "qa",
+      "question": "What happens to each input item to join on a Markup separator?",
+      "reference_answer": "Markup.join escapes the members of the iterable and returns a wrapper of the same class.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe.Markup.join",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 170,
+          "end_line": 171,
+          "sha256": "27ad2af8df6beb94b377898d64dea729b9853a38e0c708594ffdb5407659412b"
+        }
+      ]
+    },
+    {
+      "id": "q26",
+      "repository": "markupsafe",
+      "commit": "28ace20b140d15c083e1cbc163ee6b7778ba098c",
+      "release": "3.0.2",
+      "kind": "qa",
+      "question": "What safety type does unescape intentionally return?",
+      "reference_answer": "It calls the HTML unescape function and returns ordinary text rather than wrapping the result as Markup.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe.Markup.unescape",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 196,
+          "end_line": 197,
+          "sha256": "5023381d579c8e7afce053b6bc638a4c3100bf9693e5b30b55390a3797a56831"
+        }
+      ]
+    },
+    {
+      "id": "q27",
+      "repository": "markupsafe",
+      "commit": "28ace20b140d15c083e1cbc163ee6b7778ba098c",
+      "release": "3.0.2",
+      "kind": "qa",
+      "question": "Does splitting with a Markup delimiter strip the Markup type from the returned pieces?",
+      "reference_answer": "Markup.split wraps each result in the current class.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe.Markup.split",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 175,
+          "end_line": 176,
+          "sha256": "bb33bb6f8eb8a9d583d61442c9a0c1bac43670fd2c5f2ff63c4763781ad914e3"
+        }
+      ]
+    },
+    {
+      "id": "q28",
+      "repository": "markupsafe",
+      "commit": "28ace20b140d15c083e1cbc163ee6b7778ba098c",
+      "release": "3.0.2",
+      "kind": "qa",
+      "question": "How does Markup's classmethod escape preserve custom subclasses?",
+      "reference_answer": "It calls the top-level escape helper and wraps the result in cls when its exact class differs.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe.Markup.escape",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 236,
+          "end_line": 238,
+          "sha256": "21a7c9b9b8b1b49b7361891cc76d8de4a13a72ba51372e2eafdc80edc8bcf2c7"
+        }
+      ]
+    },
+    {
+      "id": "q29",
+      "repository": "markupsafe",
+      "commit": "28ace20b140d15c083e1cbc163ee6b7778ba098c",
+      "release": "3.0.2",
+      "kind": "qa",
+      "question": "How are formatted objects dispatched when they implement HTML-aware formatting?",
+      "reference_answer": "EscapeFormatter.format_field uses __html_format__ when available and escapes the resulting text through its escape callback.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe.EscapeFormatter.format_field",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 339,
+          "end_line": 348,
+          "sha256": "c352c072ed38b6a349eb22a27e36ae419dd6adc5abc1f27a1579f1e841ae9b65"
+        },
+        {
+          "symbol_id": "src.markupsafe.EscapeFormatter.format_field",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 353,
+          "end_line": 354,
+          "sha256": "beb454438e12ad8d4ce4fb1658912606c83fe218352df767df9f0afbeb50b7c4"
+        }
+      ]
+    },
+    {
+      "id": "q30",
+      "repository": "markupsafe",
+      "commit": "28ace20b140d15c083e1cbc163ee6b7778ba098c",
+      "release": "3.0.2",
+      "kind": "qa",
+      "question": "How does percent-formatting preserve HTML safety for arguments supplied as a mapping?",
+      "reference_answer": "Markup.__mod__ wraps mapping arguments in _MarkupEscapeHelper before formatting.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe.Markup.__mod__",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 159,
+          "end_line": 161,
+          "sha256": "776b814d0d0433f313247a291da6c1a54e830bfeceabd5f022fb34148f02d210"
+        }
+      ]
+    },
+    {
+      "id": "q31",
+      "repository": "markupsafe",
+      "commit": "28ace20b140d15c083e1cbc163ee6b7778ba098c",
+      "release": "3.0.2",
+      "kind": "temporal",
+      "question": "Where does the best-case plain-string fast path live in MarkupSafe 3.0.2?",
+      "reference_answer": "The public Python escape function handles exact str values directly with _escape_inner.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe.escape",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 38,
+          "end_line": 40,
+          "sha256": "a9d15ee0c80f27209763afc23b884298489dfb4199a5321139c0ccfb7f321d99"
+        }
+      ],
+      "base_commit": "fbba4acd0312826cec9cfe18371c7df07962cb65"
+    },
+    {
+      "id": "q32",
+      "repository": "markupsafe",
+      "commit": "28ace20b140d15c083e1cbc163ee6b7778ba098c",
+      "release": "3.0.2",
+      "kind": "temporal",
+      "question": "In 3.0.2, what module hook handles deprecated access to __version__?",
+      "reference_answer": "Module __getattr__ warns and resolves the installed distribution's version through importlib.metadata.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe.__getattr__",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 389,
+          "end_line": 394,
+          "sha256": "bbb6bc3d3e8188ce0aee1548776a7e8492e0ef91206dac1fee66473b97d9b4d3"
+        }
+      ],
+      "base_commit": "fbba4acd0312826cec9cfe18371c7df07962cb65"
+    },
+    {
+      "id": "q33",
+      "repository": "markupsafe",
+      "commit": "fbba4acd0312826cec9cfe18371c7df07962cb65",
+      "release": "2.1.5",
+      "kind": "temporal",
+      "question": "At MarkupSafe 2.1.5, how does the Python fallback escape function handle values with __html__?",
+      "reference_answer": "The fallback calls __html__ and wraps it as Markup before the string replacement path.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe._native.escape",
+          "file_path": "src/markupsafe/_native.py",
+          "start_line": 17,
+          "end_line": 19,
+          "sha256": "6d5569e00991d5f66303a623d149f22ecb46d02036b2c5ae5e469a6b131201de"
+        }
+      ],
+      "base_commit": "b7cd6523579ea5a08d89799f2a64ec2c2bc45eca"
+    },
+    {
+      "id": "q34",
+      "repository": "markupsafe",
+      "commit": "fbba4acd0312826cec9cfe18371c7df07962cb65",
+      "release": "2.1.5",
+      "kind": "temporal",
+      "question": "At MarkupSafe 2.1.5, how does the fallback escape_silent handle None?",
+      "reference_answer": "It returns empty Markup before delegating other values to escape.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe._native.escape_silent",
+          "file_path": "src/markupsafe/_native.py",
+          "start_line": 39,
+          "end_line": 41,
+          "sha256": "6521be57c4ee6a945565584168271485949e3f9b28482dcc253ceaf3abcebf29"
+        }
+      ],
+      "base_commit": "b7cd6523579ea5a08d89799f2a64ec2c2bc45eca"
+    },
+    {
+      "id": "q35",
+      "repository": "markupsafe",
+      "commit": "28ace20b140d15c083e1cbc163ee6b7778ba098c",
+      "release": "3.0.2",
+      "kind": "impact",
+      "question": "If the top-level escape function changes, which of escape_silent and Markup.escape call it directly? Return the affected fully qualified symbols.",
+      "reference_answer": "Both escape_silent and Markup.escape call the module-level escape function.",
+      "evidence": [
+        {
+          "symbol_id": "src.markupsafe.escape_silent",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 60,
+          "end_line": 61,
+          "sha256": "49ea26e58eeca7f2c69b1c1532639555740f75fd58194a7c5a84ee19cd974b32"
+        },
+        {
+          "symbol_id": "src.markupsafe.Markup.escape",
+          "file_path": "src/markupsafe/__init__.py",
+          "start_line": 234,
+          "end_line": 236,
+          "sha256": "9bc9c8ec216fef907aba23ca70618b22bc794b732097ef43e30fcd892fcc190f"
+        }
+      ],
+      "impact_symbols": [
+        "src.markupsafe.escape_silent",
+        "src.markupsafe.Markup.escape"
+      ]
+    }
+  ]
+}

@@ -5,6 +5,8 @@ import tree_sitter
 from tree_sitter import Node, Parser
 import tree_sitter_python
 
+from backend.parsers.python_fingerprints import fingerprint_python
+
 from backend.parsers.base import (
     BaseLanguageParser,
     CallSiteInfo,
@@ -87,10 +89,41 @@ def _compute_cyclomatic_complexity(body_node: Node | None) -> int:
     return complexity
 
 
-def _is_test_file(file_path: str) -> bool:
+def is_test_file(file_path: str) -> bool:
     p = Path(file_path.replace("\\", "/"))
     name = p.name
     return name.startswith("test_") or name.endswith("_test.py") or "tests" in p.parts
+
+
+def rebase_cached_python(parsed: ParsedFileResult, file_path: str) -> ParsedFileResult:
+    """Rebind a deserialized blob AST to its path without parsing the source again."""
+    old_module = parsed.module_name
+    new_module = _module_name_from_path(file_path)
+
+    def rebase(symbol_id: str) -> str:
+        if symbol_id.startswith("file:"):
+            return f"file:{file_path}"
+        return new_module + symbol_id[len(old_module):]
+
+    parsed.file_path = file_path
+    parsed.module_name = new_module
+    for symbol in parsed.symbols:
+        symbol.file_path = file_path
+        symbol.symbol_id = rebase(symbol.symbol_id)
+        if symbol.parent_symbol_id:
+            symbol.parent_symbol_id = rebase(symbol.parent_symbol_id)
+        symbol.qualified_name = file_path if symbol.symbol_type == "FILE" else symbol.symbol_id
+        if symbol.symbol_type == "FILE":
+            symbol.name = Path(file_path).name
+        elif symbol.symbol_type == "MODULE":
+            symbol.name = new_module.split(".")[-1]
+        elif symbol.symbol_type in {"FUNCTION", "METHOD"}:
+            symbol.is_test = symbol.name.startswith("test_") or (
+                is_test_file(file_path) and symbol.name.startswith("test")
+            )
+    for call in parsed.calls:
+        call.caller_symbol_id = rebase(call.caller_symbol_id)
+    return parsed
 
 
 class PythonTreeSitterParser(BaseLanguageParser):
@@ -106,7 +139,7 @@ class PythonTreeSitterParser(BaseLanguageParser):
         source_bytes = source_code.encode("utf-8", errors="replace")
         tree = self._parser.parse(source_bytes)
         root = tree.root_node
-        lines = source_code.splitlines()
+        lines = source_code.removesuffix("\n").split("\n")
         total_lines = max(len(lines), 1)
         module_name = _module_name_from_path(norm_path)
         file_symbol_id = f"file:{norm_path}"
@@ -150,7 +183,7 @@ class PythonTreeSitterParser(BaseLanguageParser):
             parent_qname=module_name,
             parent_symbol_id=module_name,
             in_class=False,
-            in_test_file=_is_test_file(norm_path),
+            in_test_file=is_test_file(norm_path),
             symbols=symbols,
             imports=imports,
             calls=calls,
@@ -167,6 +200,7 @@ class PythonTreeSitterParser(BaseLanguageParser):
             imports=imports,
             calls=calls,
             router_prefixes=router_prefixes,
+            architecture_imports=fingerprint_python(source_code, symbols),
         )
 
     def _walk_block(
@@ -361,6 +395,8 @@ class PythonTreeSitterParser(BaseLanguageParser):
                     parent_symbol_id=parent_symbol_id,
                     local_var_types=local_var_types,
                     code_hash=hashlib.sha256(raw_code.encode("utf-8")).hexdigest(),
+                    body_start_line=body.start_point[0] + 1 if body else None,
+                    definition_line=def_node.start_point[0] + 1,
                 )
             )
             if body is not None:

@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.database import get_db
 from backend.models.repository import Repository
+from backend.retrieval.embedder import EmbeddingUnavailableError
 from backend.retrieval.hybrid_index import HybridSearchService
 from backend.schemas.retrieval import SearchRequest, SearchResponse, SearchResultItem
 
@@ -36,6 +37,8 @@ async def hybrid_search(
         )
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except EmbeddingUnavailableError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
 
     return SearchResponse(
         repository_id=payload.repository_id,

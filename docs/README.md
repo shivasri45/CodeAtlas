@@ -7,3 +7,4 @@
 - [Part 5: Demo Repository & Verification Suite](./05-verification-and-demo.md)
 - [Part 6: Hybrid Graph RAG & Retrieval Engine](./06-hybrid-retrieval-and-graph-rag.md)
 - [Part 7: Pluggable LLM Adapter & Deterministic Citation Verifier](./07-llm-providers-and-citation-verifier.md)
+- [Phase 3: Code Time Machine, Architecture Drift & Runtime Overlay](./08-phase3-temporal-runtime.md)
