@@ -1,6 +1,8 @@
 # CodeAtlas
 
-CodeAtlas indexes Python repositories into commit-scoped code graphs. Use the developer workspace to inspect source, verify chat citations, compare revisions, simulate changes, and attach runtime evidence. The benchmark compares four retrieval modes on the same pinned source and scoring rules.
+CodeAtlas helps you explore a Python codebase at a specific Git revision. Follow dependencies in the code graph, open the source beside it, and ask questions with citations that jump to the supporting lines. You can also compare revisions, preview the impact of changes, and add coverage evidence.
+
+Code graph, symbol search, and Evidence Chat currently analyze Python. Mixed-language repositories can be imported, but analysis covers their Python files.
 
 ## Architecture
 
@@ -14,8 +16,10 @@ flowchart LR
     Overlay --> API
     API --> DB[("PostgreSQL")]
     Graph --> Retrieval["BM25, FAISS and graph retrieval"]
-    Retrieval --> Chat["Grounded generation and citation checks"]
-    Chat --> UI
+    Retrieval --> Chat["Evidence Chat"]
+    Chat --> LLM["Configured model"]
+    LLM --> Chat
+    Chat -->|"Streamed text and citation checks"| UI
     Dataset["Pinned public benchmark cases"] --> Eval["Evaluation runner"]
     Retrieval --> Eval
     Overlay --> Eval
@@ -48,16 +52,26 @@ npm run dev
 
 Open [the workspace](http://localhost:5173) or [the API documentation](http://127.0.0.1:8000/docs). Vite proxies API requests to port 8000 during development. For an independently hosted build, provide `VITE_API_URL` at build time and configure the corresponding API CORS origin. Set `CODEATLAS_DEV_BACKEND` to point the Vite proxy at another local backend.
 
-The default LLM provider is Groq. Set `GROQ_API_KEY` in the root `.env` for chat, architecture summaries, and answer evaluation. `GROQ_MODEL` defaults to `openai/gpt-oss-120b`. Gemini, OpenAI, and Ollama remain available through `LLM_PROVIDER`. The default retrieval model is `BAAI/bge-base-en-v1.5`. It must be downloadable or already cached.
+For Evidence Chat, architecture summaries, and answer evaluation, set `GROQ_API_KEY` in the root `.env`. The default is `LLM_PROVIDER=groq` with `GROQ_MODEL=openai/gpt-oss-120b`. To use Gemini, OpenAI, or Ollama, set `LLM_PROVIDER` and the matching settings in [`.env.example`](.env.example).
+
+Code search uses the `BAAI/bge-base-en-v1.5` embedding model by default. It must be downloadable on first use or already cached.
 
 ## Workspace
 
 | View | Workflow |
 | --- | --- |
-| Overview | Import a public GitHub repository, follow the indexing stream, review health, and generate an architecture summary. |
-| Intelligence | Select a revision and filter the dependency graph. Open a node or chat citation in Monaco. Drag the separators or focus them and use the arrow keys. |
+| Overview | Use **Import a repository** to index a public GitHub repository. Follow indexing progress, review repository health, then select **Open code graph**. |
+| Intelligence | Filter the dependency graph, inspect source, or ask about the selected commit. Select **Expand** for a graph-only view and press **Esc** to restore the split view. Drag the pane separators or resize them with the arrow keys. |
 | Time Machine | Compare branches, tags, or SHAs. Browse symbol changes, inspect dependency deltas, and evaluate layer rules. |
 | Developer Lab | Simulate changes, import a coverage report, generate an onboarding path, or run the benchmark. |
+
+### Evidence Chat
+
+Ask a question such as “What does the `Diagnostics` class do, in short?” For named classes, functions, and methods, CodeAtlas prioritizes the implementation. It can match a close misspelling when there is one clear match. Asking for a short answer prompts the model to use two or three plain sentences.
+
+The compass shows that CodeAtlas is looking for evidence or writing the answer. Text appears as the provider sends it. Once citation checks finish, click a citation next to the answer to open the supporting source lines. Use **Stop answer** to cancel a reply in progress.
+
+### Demo repository
 
 The repository selector is populated by the API. The bundled demo is optional. To restore its Git history from a clean checkout and register it in the configured database, run the following from the root.
 
@@ -111,8 +125,6 @@ npm --prefix frontend run build
 ~~~
 
 The [CI workflow](.github/workflows/ci.yml) restores the portable demo history, runs the backend suite, and builds the frontend from its lockfile. For earlier APIs and data models, see the [implementation docs](docs/README.md).
-
-Local verification passed 53 backend tests and the frontend production build. Headless Edge checks exercised symbol search, Monaco highlighting, graph controls, theme switching, pane resizing, revision differences, architecture rules, impact overlays, coverage upload, onboarding quiz evidence, and the saved benchmark charts.
 
 ### Verified Phase 4 benchmark
 
