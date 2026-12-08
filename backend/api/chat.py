@@ -2,7 +2,7 @@ import asyncio
 import json
 from pathlib import Path
 import time
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
@@ -38,7 +38,6 @@ def get_llm_provider_override() -> BaseLLMProvider | None:
 @router.post("/chat")
 async def chat_with_repository(
     payload: ChatRequest,
-    request: Request,
     db: AsyncSession = Depends(get_db),
     search_service: HybridSearchService = Depends(get_hybrid_search_service),
     provider_override: BaseLLMProvider | None = Depends(get_llm_provider_override),
@@ -73,7 +72,7 @@ async def chat_with_repository(
     )
     try:
         index = await search_service.get_or_build_index(db, payload.repository_id, commit_sha)
-        seed_hits = await asyncio.to_thread(index.search, payload.query, top_k)
+        seed_hits = await asyncio.to_thread(index.search_for_chat, payload.query, top_k)
     except EmbeddingUnavailableError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
 
@@ -154,8 +153,6 @@ async def chat_with_repository(
                 model=model_name,
                 temperature=payload.temperature,
             ):
-                if await request.is_disconnected():
-                    return
                 token_parts.append(token)
                 yield {
                     "event": "token",
@@ -198,4 +195,4 @@ async def chat_with_repository(
         }
         yield {"event": "done", "data": "{}"}
 
-    return EventSourceResponse(event_stream())
+    return EventSourceResponse(event_stream(), headers={"Cache-Control": "no-cache, no-transform"})

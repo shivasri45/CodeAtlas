@@ -5,7 +5,8 @@ import {
 } from 'lucide-react'
 import { api, errorText, url } from './lib/api'
 import type { Impact, Location, Refs, Repository, Workspace } from './lib/types'
-import { Button, LoadingStatus, Note } from './components/ui/primitives'
+import { Button, CompassLoader, LoadingStatus, Note } from './components/ui/primitives'
+import HeaderCompass from './components/HeaderCompass'
 import Overview from './views/Overview'
 
 const Intelligence = lazy(() => import('./views/Intelligence'))
@@ -163,7 +164,8 @@ export default function App() {
           </nav>
           <div className="header-tools">
             <span className={'api-status' + (online === true ? ' online' : online === false ? ' offline' : '')} role="status">
-              <span aria-hidden="true" /><span className="api-message">{online === true ? 'API connected' : online === false ? 'API unavailable' : 'Connecting'}</span>
+              {online === undefined ? <CompassLoader /> : <span className="api-dot" aria-hidden="true" />}
+              <span className="api-message">{online === true ? 'API connected' : online === false ? 'API unavailable' : 'Connecting'}</span>
             </span>
             <a className="button button-ghost icon-button" href={(import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000') + '/docs'}
               target="_blank" rel="noopener noreferrer" title="API documentation" aria-label="API documentation"><CircleHelp size={17} /></a>
@@ -207,6 +209,7 @@ export default function App() {
               </div>}
             </div>
         </div></div>
+        <HeaderCompass />
       </header>
         <main id="workspace" className={'main-content view-' + view}>
           {error && <Note error>{error} <button className="text-link" onClick={() => {

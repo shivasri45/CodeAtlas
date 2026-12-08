@@ -118,9 +118,6 @@ components:
     typography: "{typography.landmark-label}"
     rounded: "{rounded.landmark-label}"
     padding: "3px 9px"
-  landmark-detail:
-    rounded: "{rounded.frame}"
-    padding: "clamp(17px, 2.4vw, 27px)"
 ---
 
 # Design System: CodeAtlas
@@ -131,7 +128,7 @@ components:
 
 CodeAtlas takes its visual cues from the folded green topographic map in its logo. A continuous survey sheet fills the viewport across the workspace. Contour lines, mineral blue waterways and fine gold roads remain visible around the floating header and between solid paper reading surfaces.
 
-Overview introduces general coding concepts through six waypoints and short examples, available before import. The shared terrain gives each view a consistent setting. Revision controls, dependency graphs, metrics and source panels keep indexed repository evidence easy to read.
+Overview places repository import alongside the atlas title, above six decorative coding waypoints. The shared terrain gives each view a consistent setting. Revision controls, dependency graphs, metrics and source panels keep indexed repository evidence easy to read.
 
 **Key Characteristics**
 
@@ -144,7 +141,7 @@ Overview introduces general coding concepts through six waypoints and short exam
 
 ### Primary
 
-- **Route gold** identifies primary actions, the current workspace underline, the wayfinding trail and the selected landmark label. Pair filled gold controls with gold ink.
+- **Route gold** identifies primary actions and the current workspace underline. The wayfinding path uses a pale gold center and dark pine outline so it stays legible across the terrain. Pair filled gold controls with gold ink.
 
 ### Secondary
 
@@ -168,23 +165,25 @@ Overview introduces general coding concepts through six waypoints and short exam
 
 ## Layout
 
-The floating header and main workspace share a 1350px maximum width and fluid gutters. Overview sets the title and selected landmark detail across the terrain, with a six-stop trail above the repository data. The trail bends around the two middle stops on wide screens. At 780px and below, the title, trail and detail stack in that order. The trail doubles back across two rows, with reading and keyboard focus order following the route from left to right on top and right to left below. At 650px and below, the masthead wraps, search fills its own row below the revision selectors, and repository sections stack with 17px page gutters.
+The floating header and main workspace share a 1350px maximum width and fluid gutters. Overview sets the title and repository import across the terrain, with a six-stop trail above the repository data. The trail bends around the two middle stops on wide screens. At 780px and below, the title, import form, and trail stack in that order. The trail doubles back across two rows, with reading order following the route from left to right on top and right to left below. At 650px and below, the masthead wraps, search fills its own row below the revision selectors, and repository sections stack with 17px page gutters.
 
 ## Elevation & Depth
 
-The fixed terrain covers the viewport while the workspace scrolls. Use the 1536 × 1024 generated [terrain WebP](frontend/src/assets/survey-terrain.webp) and its accompanying [prompt record](frontend/src/assets/survey-terrain.webp.json). Tonal fills and one-pixel rules define the solid paper surfaces. The selected landmark detail mixes its group color into opaque paper. Short control transitions and the workspace fade respect reduced-motion preferences.
+The fixed terrain covers the viewport while the workspace scrolls. Use the 1536 × 1024 generated [terrain WebP](frontend/src/assets/survey-terrain.webp) and its accompanying [prompt record](frontend/src/assets/survey-terrain.webp.json). Tonal fills and one-pixel rules define the solid paper surfaces. Short control transitions and the workspace fade respect reduced-motion preferences.
 
 ## Shapes
 
-Frames and landmark details use 12px corners. Standard controls use 6px, chips 5px and landmark labels 4px. A rotated 37px marker forms a teardrop with an upright icon. Its button keeps a 64px minimum width and a 70px minimum height.
+Frames and import panels use 12px corners. Standard controls use 6px, chips 5px and landmark labels 4px. A rotated 37px marker forms a teardrop with an upright icon. Each stop keeps a 64px minimum width and a 70px minimum height.
 
 ## Components
 
 - **Buttons.** Gold marks the primary action. Secondary buttons use panel paper and a thin border. Ghost buttons use a transparent base and a tinted hover. Keyboard focus uses a 2px outline.
 - **Fields.** Give text fields a visible label, a thin border and a panel paper fill. The repository, branch and commit selectors share a blue toolbar with symbol search. Their controls sit in 34px frames. Use the monospace stack for commit values.
 - **Navigation.** Use the [folded map logo](frontend/public/codeatlas-logo.png) in the pine masthead. The current workspace receives a gold underline and heavier text. On narrow screens, the workspace icons drop away. At 365px and below, Graph and History shorten the visible labels while the buttons keep their full accessible names. The API status shows a dot and its text stays available to assistive technology.
+- **Header compass.** A brass compass hangs below the revision bar. Activation produces a short pendulum swing that comes to rest. Reduced-motion activation uses a brief opacity pulse.
+- **Loading compass.** Pending messages and busy actions use a stationary dial with a rotating needle. The status text stays visible with reduced motion and the needle stays still.
 - **Cards and status chips.** Use bordered paper cards for detail and pale green insets for revision summaries. Use compact outlined chips with readable state text for evidence and coverage.
-- **Coding landmarks.** Modules, Functions, Classes, API routes, Tests and Dependencies are standalone buttons on the wayfinding trail. The guide prompts visitors to select a waypoint. Activating one sets its pressed state, updates the live definition and example, and brings the guide into view when needed. Keep keyboard focus on the button, marked by a dark outline and pale ring.
+- **Coding landmarks.** Modules, Functions, Classes, API routes, Tests and Dependencies are decorative labeled stops on the wayfinding trail.
 - **Dependency graph.** Use the graph's node shapes, relationship line styles and legend for indexed evidence. Keep its search, filtering and legend adjacent to the graph.
 
 ## Do's and Don'ts
@@ -192,7 +191,7 @@ Frames and landmark details use 12px corners. Standard controls use 6px, chips 5
 ### Do
 
 - **Do** carry visible terrain and waterways through the workspace in both themes.
-- **Do** place reading surfaces over the shared terrain and give each waypoint an icon, name and visible selected state.
+- **Do** place reading surfaces over the shared terrain and give each waypoint an icon, name and a distinct marker color.
 - **Do** keep the selected repository and revision visible around evidence tools.
 
 ### Don't

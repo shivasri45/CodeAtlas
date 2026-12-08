@@ -1,5 +1,6 @@
 import asyncio
 from dataclasses import dataclass
+from difflib import get_close_matches
 import hashlib
 import json
 from pathlib import Path
@@ -24,6 +25,10 @@ from backend.temporal.snapshots import load_snapshots
 
 CAMEL_SPLIT_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 TOKEN_SPLIT_RE = re.compile(r"[A-Za-z0-9_]+")
+NAMED_SYMBOL_PATTERNS = (
+    re.compile(r"\b(?P<kind>class|function|method)\s+`?(?P<name>\w+(?:\.\w+)*)\b", re.IGNORECASE),
+    re.compile(r"\b(?P<name>\w+(?:\.\w+)*)`?\s+(?P<kind>class|function|method)\b", re.IGNORECASE),
+)
 INDEX_FORMAT_VERSION = 2
 
 
@@ -55,6 +60,7 @@ class HybridSearchHit:
     semantic_rank: int | None
     bm25_score: float | None
     bm25_rank: int | None
+    named_definition: bool = False
 
 
 class RepositoryHybridIndex:
@@ -148,6 +154,35 @@ class RepositoryHybridIndex:
         tokenized = [tokenize_code(c.document_text) or ["empty"] for c in chunks]
         bm25 = BM25Okapi(tokenized)
         return cls(repository_id, commit_sha, chunks, faiss_index, bm25, embedder)
+
+    def search_for_chat(self, query: str, top_k: int) -> list[HybridSearchHit]:
+        hits = self.search(query, top_k)
+        names = dict.fromkeys(
+            (match["kind"].upper(), match["name"].casefold())
+            for pattern in NAMED_SYMBOL_PATTERNS
+            for match in pattern.finditer(query)
+        )
+        for kind, name in names:
+            definitions: dict[str, list[SymbolChunk]] = {}
+            exact = []
+            for chunk in self.chunks:
+                if chunk.symbol_type != kind or chunk.is_test or not chunk.source_snippet:
+                    continue
+                if name in (chunk.name.casefold(), chunk.qualified_name.casefold()):
+                    exact.append(chunk)
+                definitions.setdefault(chunk.name.casefold(), []).append(chunk)
+            if not exact and 6 <= len(name) <= 80 and "." not in name:
+                close = get_close_matches(name, definitions, n=2, cutoff=0.86)
+                if len(close) == 1:
+                    exact = definitions[close[0]]
+            if len(exact) == 1:
+                definition = exact[0]
+                existing = next((hit for hit in hits if hit.chunk.symbol_id == definition.symbol_id), None)
+                if existing is None:
+                    existing = HybridSearchHit(definition, 0.0, None, None, None, None)
+                existing.named_definition = True
+                return [existing, *[hit for hit in hits if hit is not existing]][:top_k]
+        return hits
 
     def search(
         self,

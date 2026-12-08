@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowRight, ArrowUpRight, FileCode2, GitCommitHorizontal, Github, Network } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, FileCode2, GitCommitHorizontal, Github, Network } from 'lucide-react'
 import { api, errorText, json, sse, url } from '../lib/api'
 import type { Location, Repository, Workspace } from '../lib/types'
 import { Button, LoadingStatus, Note, ProgressBar } from '../components/ui/primitives'
@@ -88,7 +88,7 @@ export default function Overview({ repo, workspace, repositoryPath, loadingRevis
   ]
 
   const importForm = (
-    <section className="repository-import" aria-labelledby="import-title">
+    <section className="repository-import surface" aria-labelledby="import-title">
       <div className="section-title">
         <Github size={17} aria-hidden="true" />
         <h2 id="import-title">Import a repository</h2>
@@ -114,18 +114,19 @@ export default function Overview({ repo, workspace, repositoryPath, loadingRevis
 
   return (
     <>
-      <CodingLandmarks>
+      <section className="survey-intro" aria-labelledby="atlas-heading">
         <div className="survey-title surface">
           <h1 id="atlas-heading">Code atlas</h1>
-          <p>Choose a landmark to explore the building blocks of a codebase.</p>
-          {workspace ? <Button onClick={openWorkspace}>Open code graph <ArrowRight size={16} aria-hidden="true" /></Button>
-            : <a className="button button-primary" href="#repository-url">Import a repository <ArrowDown size={16} aria-hidden="true" /></a>}
+          <p>Explore a Python codebase through its dependency graph and source.</p>
+          {workspace && <Button onClick={openWorkspace}>Open code graph <ArrowRight size={16} aria-hidden="true" /></Button>}
         </div>
-      </CodingLandmarks>
+        {importForm}
+        <CodingLandmarks />
+      </section>
 
-      <div className={repo ? 'repository-header surface' : 'repository-header repository-empty surface'}>
+      {repo && <div className="repository-header surface">
         <div className="repository-intro">
-          <h2>{repo?.name || 'Explore your repository'}</h2>
+          <h2>{repo.name}</h2>
           {workspace ? (
             <div className="revision-caption">
               <GitCommitHorizontal size={16} aria-hidden="true" />
@@ -133,9 +134,7 @@ export default function Overview({ repo, workspace, repositoryPath, loadingRevis
               <span>Indexed revision</span>
             </div>
           ) : loadingRevision ? <LoadingStatus>Loading the selected revision…</LoadingStatus> : (
-            <p>{repo
-              ? repo.status === 'ready' ? 'Revision data unavailable.' : repo.error_message || repo.status_message || 'This repository is being indexed.'
-              : 'Import a public Python repository to explore its dependency graph and inspect source at a specific commit.'}</p>
+            <p>{repo.status === 'ready' ? 'Revision data unavailable.' : repo.error_message || repo.status_message || 'This repository is being indexed.'}</p>
           )}
         </div>
         {workspace && (
@@ -146,8 +145,7 @@ export default function Overview({ repo, workspace, repositoryPath, loadingRevis
             ))}</dl>
           </section>
         )}
-        {!repo && importForm}
-      </div>
+      </div>}
 
       {workspace && (
         <div className="evidence-index surface">
@@ -195,10 +193,9 @@ export default function Overview({ repo, workspace, repositoryPath, loadingRevis
         </div>
       )}
 
-      {repo && (
+      {workspace && (
         <div className="overview-tools surface">
-          {importForm}
-          {workspace && <section className="summary-card" aria-labelledby="summary-title">
+          <section className="summary-card" aria-labelledby="summary-title">
             <div className="section-title"><Network size={17} aria-hidden="true" /><h2 id="summary-title">Architecture summary</h2></div>
             <p>Generate a walkthrough of this revision’s code graph.</p>
             <Button variant="secondary" disabled={summarizing} aria-busy={summarizing} onClick={() => void summarize()}>
@@ -206,7 +203,7 @@ export default function Overview({ repo, workspace, repositoryPath, loadingRevis
             </Button>
             {summaryError && <Note error>{summaryError}</Note>}
             {summary && <p className="rich-text">{summary}</p>}
-          </section>}
+          </section>
         </div>
       )}
     </>

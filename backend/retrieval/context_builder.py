@@ -1,6 +1,6 @@
 from collections import deque
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 import re
@@ -208,9 +208,10 @@ class GraphRagContextBuilder:
                     chunks_by_symbol, candidates, best_hop, queue,
                 )
 
+        named_definitions = {hit.chunk.symbol_id for hit in seed_hits if hit.named_definition}
         ranked_candidates = sorted(
             candidates.items(),
-            key=lambda item: (-item[1][0], item[1][1], item[0]),
+            key=lambda item: (item[0] not in named_definitions, -item[1][0], item[1][1], item[0]),
         )
 
         selected: list[ContextNodeItem] = []
@@ -226,6 +227,14 @@ class GraphRagContextBuilder:
                 continue
             block = self._format_chunk_block(chunk, relation=relation, hop_distance=hop)
             block_tokens = count_tokens(block) + 2
+            if sid in named_definitions and tokens_used + block_tokens > max_context_tokens:
+                # Keep the definition visible when its full body exceeds the context budget.
+                lines = chunk.source_snippet.splitlines()
+                while len(lines) > 1 and tokens_used + block_tokens > max_context_tokens:
+                    lines = lines[:len(lines) // 2]
+                    chunk = replace(chunk, source_snippet="\n".join(lines), end_line=chunk.start_line + len(lines) - 1)
+                    block = self._format_chunk_block(chunk, relation=relation, hop_distance=hop)
+                    block_tokens = count_tokens(block) + 2
             if tokens_used + block_tokens <= max_context_tokens:
                 blocks.append(block)
                 tokens_used += block_tokens

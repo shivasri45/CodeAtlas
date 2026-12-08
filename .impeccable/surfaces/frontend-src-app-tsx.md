@@ -13,13 +13,13 @@ Operate
 
 ## Direction contract
 
-**Thesis** — The workspace sits on a continuous survey sheet. Generic coding landmarks introduce concepts while repository tools retain their own controls.
+**Thesis** — The workspace sits on a continuous survey sheet. Decorative coding landmarks give the terrain a visual language while repository tools retain their own controls.
 
 **Own world** — Full-bleed, detailed green terrain with mineral blue waterways and fine gold roads. Pine navigation, blue revision chrome, and solid paper surfaces keep labels and evidence legible in both themes.
 
-**Story** — Choose a named coding waypoint to read its definition. Import or select a repository to inspect real source and evidence through the existing tools.
+**Story** — Import or select a repository to inspect real source and evidence through the existing tools.
 
-**First viewport** — A floating masthead and revision strip sit directly over the full site terrain. Overview places its title, selected landmark and a single waypoint trail over that same terrain. Every tool view shares the background and uses opaque reading surfaces.
+**First viewport** — A floating masthead and revision strip sit directly over the full site terrain. Overview places its title to the left of repository import on desktop, with a decorative waypoint trail underneath. Every tool view shares the background and uses opaque reading surfaces.
 
 **Form** — Full-site survey sheet, seed: none (pinned). The user asked to “make the whole website background/UI of a map” and previously asked for landmarks “generalised from coding.”
 

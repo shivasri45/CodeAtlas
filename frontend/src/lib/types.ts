@@ -24,7 +24,11 @@ export type Workspace = {
   health: Health; runtime_report_imported: boolean
 }
 export type Citation = Location & { raw_citation: string; status: string; reason: string }
-export type Verification = { citations: Citation[]; claims: { claim_text: string; status: string; reason: string }[] }
+export type Verification = {
+  insufficient_evidence: boolean
+  citations: Citation[]
+  claims: { claim_text: string; status: string; reason: string; citations: Citation[] }[]
+}
 export type Change = {
   category: string; before: (Location & { symbol_id: string; signature: string }) | null
   after: (Location & { symbol_id: string; signature: string }) | null

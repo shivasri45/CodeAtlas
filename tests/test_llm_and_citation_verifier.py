@@ -81,6 +81,8 @@ async def test_groq_stream_and_usage_use_groq_endpoint(monkeypatch) -> None:
         assert request.headers["authorization"] == "Bearer test-groq-key"
         assert body["model"] == "openai/gpt-oss-120b"
         if body.get("stream"):
+            assert body["reasoning_effort"] == "low"
+            assert body["include_reasoning"] is False
             return httpx.Response(200, headers={"content-type": "text/event-stream"},
                                   text='data: {"choices":[{"delta":{"content":"Groq answer"}}]}\n\ndata: [DONE]\n\n')
         return httpx.Response(200, json={
@@ -289,10 +291,7 @@ async def test_chat_endpoint_sse_streaming_verification_and_errors(
                 events.append((curr_event, json.loads(line.removeprefix("data:").strip())))
 
     event_names = [ev for ev, _ in events]
-    assert "context" in event_names
-    assert event_names.count("token") == 2
-    assert "citations" in event_names
-    assert "done" in event_names
+    assert event_names == ["context", "token", "token", "citations", "done"]
 
     cit_payload = next(data for ev, data in events if ev == "citations")
     assert cit_payload["has_hallucinations"] is False
@@ -324,6 +323,40 @@ async def test_chat_endpoint_sse_streaming_verification_and_errors(
         json={"repository_id": "missing-id", "query": "hello"},
     )
     assert missing_repo.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_chat_prioritizes_misspelled_class_definition(api_client, db_session, tmp_path, offline_embedder):
+    root = tmp_path / "repo"
+    git_repo = Repo.init(root, mkdir=True)
+    (root / "diagnostics.py").write_text(
+        "class Diagnostics:\n    def predict(self, readings):\n        return max(readings) > 10\n",
+        encoding="utf-8",
+    )
+    (root / "test_diagnostics.py").write_text(
+        "from diagnostics import Diagnostics\n\n"
+        "def test_diagnostics():\n    assert Diagnostics().predict([11])\n",
+        encoding="utf-8",
+    )
+    git_repo.index.add(["diagnostics.py", "test_diagnostics.py"])
+    author = Actor("CodeAtlas Tests", "tests@example.invalid")
+    git_repo.index.commit("Add diagnostics", author=author, committer=author)
+    repository = await IngestionService().ingest_local_repository(db_session, root)
+    service = HybridSearchService(Settings(indexes_storage_dir=tmp_path / "indexes"), offline_embedder)
+    fake_llm = FakeStreamingLLM(["Diagnostics flags high readings [diagnostics.py:1-3]."])
+    app = api_client._transport.app
+    app.dependency_overrides[get_hybrid_search_service] = lambda: service
+    app.dependency_overrides[get_llm_provider_override] = lambda: fake_llm
+
+    response = await api_client.post("/api/chat", json={
+        "repository_id": repository.id, "query": "explain about diagonstics class in short", "top_k": 1,
+    })
+
+    assert response.status_code == 200
+    events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+    assert events[0]["context_nodes"][0]["file_path"] == "diagnostics.py"
+    assert events[0]["context_nodes"][0]["start_line"] == 1
+    assert events[-2]["citations"][0]["status"] == "SOURCE_SUPPORTED"
 
 
 @pytest.mark.asyncio

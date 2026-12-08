@@ -103,6 +103,9 @@ class OpenAILLMProvider(BaseLLMProvider):
 
         target_model = model or self.default_model
         client = AsyncOpenAI(api_key=self.api_key, base_url=self.base_url)
+        options = {}
+        if self.provider_name == "groq" and target_model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
+            options["extra_body"] = {"reasoning_effort": "low", "include_reasoning": False}
         try:
             stream = await client.chat.completions.create(
                 model=target_model,
@@ -112,6 +115,7 @@ class OpenAILLMProvider(BaseLLMProvider):
                 ],
                 temperature=temperature,
                 stream=True,
+                **options,
             )
             async for chunk in stream:
                 if not chunk.choices:

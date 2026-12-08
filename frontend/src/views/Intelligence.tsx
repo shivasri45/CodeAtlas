@@ -6,7 +6,30 @@ import { errorText, json, sse } from '../lib/api'
 import type { Impact, Location, Repository, Verification, Workspace } from '../lib/types'
 
 const SourceEditor = lazy(() => import('../components/SourceEditor'))
-type Turn = { question: string; answer: string; verification?: Verification; error?: string; finished: boolean }
+type Turn = { question: string; answer: string; verification?: Verification; error?: string; finished: boolean; evidenceFound?: boolean }
+
+const answerMarkup = /(\[[^\[\]:\r\n]+:\d+(?:-\d+)?\]|`[^`\n]+`|\*\*[^*\n]+\*\*)/g
+
+function ChatAnswer({ turn, onLocation }: { turn: Turn; onLocation: (location: Location) => void }) {
+  const citations = new Map(turn.verification?.citations.map(citation => [citation.raw_citation, citation]))
+  const text = turn.answer.replace(/&(?:#x20|#32|nbsp);/gi, ' ')
+  const visible = turn.finished || turn.error ? text : text.replace(/\[[^\[\]\n]*$/, '')
+  return <div className="rich-text chat-answer">{visible.split(answerMarkup).map((part, index) => {
+    if (index % 2 === 0) return part
+    if (part.startsWith('`')) return <code key={index}>{part.slice(1, -1)}</code>
+    if (part.startsWith('**')) return <strong key={index}>{part.slice(2, -2)}</strong>
+    const citation = citations.get(part)
+    const label = part.slice(1, -1).split(/[\\/]/).at(-1)
+    if (!citation || citation.status === 'CONTRADICTED' || citation.status === 'INSUFFICIENT_EVIDENCE') {
+      return <span key={index} className={'chat-citation' + (citation ? ' unverified' : '')}
+        title={citation?.reason || part}>{label}{citation ? ' (unverified)' : ''}</span>
+    }
+    return <button key={index} type="button" className={'chat-citation ' + (citation.status === 'INFERRED' ? 'unverified' : '')}
+      title={citation.reason} aria-label={'Open ' + part.slice(1, -1)} onClick={() => onLocation(citation)}>
+      {label}{citation.status === 'INFERRED' ? ' (inferred)' : ''}
+    </button>
+  })}</div>
+}
 
 export default function Intelligence({ workspace, repo, revision, repositoryPath, location, onLocation, sourceJump, finishSourceJump, impact, theme, loadingRevision }: {
   workspace?: Workspace; repo?: Repository; revision: string; repositoryPath: string
@@ -89,7 +112,7 @@ export default function Intelligence({ workspace, repo, revision, repositoryPath
 
   async function ask(event: React.FormEvent) {
     event.preventDefault()
-    if (!question.trim() || !repo || !workspace || pending) return
+    if (!question.trim() || !repo || !workspace || controller.current) return
     const text = question.trim()
     const current = new AbortController()
     controller.current = current
@@ -100,10 +123,22 @@ export default function Intelligence({ workspace, repo, revision, repositoryPath
       previous.map((turn, index) => index === previous.length - 1 ? change(turn) : turn),
     )
     let completed = false
+    let buffered = ''
+    let frame: number | undefined
+    function showText() {
+      frame = undefined
+      const text = buffered
+      buffered = ''
+      if (text) update(turn => ({ ...turn, answer: turn.answer + text }))
+    }
     try {
       await sse('/api/chat', json({ repository_id: repo.id, commit_sha: workspace.commit_sha, query: text }, current.signal),
         (event, data) => {
-          if (event === 'token') update(turn => ({ ...turn, answer: turn.answer + (data as { token: string }).token }))
+          if (event === 'context') update(turn => ({ ...turn, evidenceFound: true }))
+          if (event === 'token') {
+            buffered += (data as { token: string }).token
+            frame ??= requestAnimationFrame(showText)
+          }
           if (event === 'citations') update(turn => ({ ...turn, verification: data as Verification }))
           if (event === 'error') throw new Error((data as { detail: string }).detail)
           if (event === 'done') { completed = true; update(turn => ({ ...turn, finished: true })) }
@@ -112,6 +147,9 @@ export default function Intelligence({ workspace, repo, revision, repositoryPath
     } catch (cause) {
       update(turn => ({ ...turn, error: current.signal.aborted ? 'Answer stopped.' : errorText(cause) }))
     } finally {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      showText()
+      controller.current = undefined
       setPending(false)
     }
   }
@@ -154,22 +192,19 @@ export default function Intelligence({ workspace, repo, revision, repositoryPath
       {sash(1)}
       <section className="surface pane chat-pane">
         <header className="pane-header"><MessageSquareText size={17} /><h2>Evidence chat</h2><ShieldCheck size={17} className="chat-shield" /></header>
-        <div className="chat-transcript" ref={transcript} aria-live="polite">
+        <div className="chat-transcript" ref={transcript}>
           {!turns.length && <div className="pane-empty"><Braces size={30} /><h3>Ask about the code</h3>
             <p>Answers stream with citations you can open in the source pane.</p></div>}
           {turns.map((turn, index) => <article className="chat-turn" key={index}>
             <p className="user-message">{turn.question}</p>
-            {!turn.answer && !turn.error && !turn.finished ? <LoadingStatus>Looking for evidence…</LoadingStatus>
-              : <p className="rich-text">{turn.answer}</p>}
+            {!turn.answer && !turn.error && !turn.finished
+              ? <LoadingStatus>{turn.evidenceFound ? 'Writing answer…' : 'Looking for evidence…'}</LoadingStatus>
+              : <ChatAnswer turn={turn} onLocation={onLocation} />}
+            {turn.finished && <span className="sr-only" role="status">Answer complete</span>}
             {turn.error && <Note error>{turn.error}</Note>}
-            {turn.verification?.citations.map((citation, citationIndex) => (
-              <button className={'citation ' + (citation.status === 'SOURCE_SUPPORTED' ? 'verified' : 'unverified')}
-                key={citationIndex} title={citation.reason} onClick={() => onLocation(citation)}>
-                {citation.status === 'SOURCE_SUPPORTED' ? 'Verified' : citation.status.replaceAll('_', ' ').toLowerCase()} · {citation.raw_citation}
-              </button>
-            ))}
-            {(turn.verification?.claims.filter(claim => claim.status === 'INSUFFICIENT_EVIDENCE').length ?? 0) > 0 &&
-              <small className="unverified-note">Some claims lack indexed evidence.</small>}
+            {!turn.verification?.insufficient_evidence && turn.verification?.claims.some(
+              claim => claim.status === 'INSUFFICIENT_EVIDENCE' && !claim.citations.length,
+            ) && <small className="unverified-note">Some details have no source citation.</small>}
           </article>)}
         </div>
         <form className="chat-compose" onSubmit={event => void ask(event)}>

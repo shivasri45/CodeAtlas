@@ -10,9 +10,12 @@ const buttonVariants = cva('button', {
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof buttonVariants> & { asChild?: boolean }
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, asChild, type = 'button', ...props }, ref) => {
+  ({ className, variant, asChild, type = 'button', children, ...props }, ref) => {
     const Component = asChild ? Slot : 'button'
-    return <Component ref={ref} type={type} className={cn(buttonVariants({ variant }), className)} {...props} />
+    const busy = props['aria-busy'] === true || props['aria-busy'] === 'true'
+    return <Component ref={ref} type={type} className={cn(buttonVariants({ variant }), className)} {...props}>
+      {asChild ? children : <>{busy && <CompassLoader />}{children}</>}
+    </Component>
   },
 )
 Button.displayName = 'Button'
@@ -25,8 +28,14 @@ export function Note({ children, error = false }: { children: React.ReactNode; e
   return <p className={error ? 'note note-error' : 'note'} role={error ? 'alert' : undefined}>{children}</p>
 }
 
+export function CompassLoader() {
+  return <span className="compass-dial loading-compass" aria-hidden="true">
+    <span className="compass-needle loading-compass-needle" />
+  </span>
+}
+
 export function LoadingStatus({ children }: { children: React.ReactNode }) {
-  return <p className="note loading-status" role="status"><span className="activity-indicator" aria-hidden="true" />{children}</p>
+  return <p className="note loading-status" role="status"><CompassLoader />{children}</p>
 }
 
 export function ProgressBar({ label, value, max }: { label: string; value: number; max: number }) {
