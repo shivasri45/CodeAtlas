@@ -8,7 +8,7 @@ import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker'
 import { FileCode2 } from 'lucide-react'
 import { api, errorText, url } from '../lib/api'
 import type { Location } from '../lib/types'
-import { Note } from './ui/primitives'
+import { LoadingStatus, Note } from './ui/primitives'
 
 window.MonacoEnvironment = { getWorker: () => new EditorWorker() }
 loader.config({ monaco })
@@ -51,7 +51,7 @@ export default function SourceEditor({ location, repositoryPath, revision, theme
 
   if (!path) return <div className="pane-empty"><FileCode2 size={32} /><h3>Open a source file</h3><p>Choose a graph node, a file, or a citation.</p></div>
   if (error) return <Note error>{error}</Note>
-  if (!content) return <Note>Loading source…</Note>
+  if (!content) return <LoadingStatus>Loading source…</LoadingStatus>
   const language = /\.pyi?$/.test(path) ? 'python' : /\.(md|rst)$/.test(path) ? 'markdown' : /\.xml$/.test(path) ? 'xml' : 'plaintext'
   return <Editor height="100%" language={language} value={content.text} theme={theme === 'dark' ? 'vs-dark' : 'light'}
     onMount={mount} options={{

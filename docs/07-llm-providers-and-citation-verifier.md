@@ -3,6 +3,7 @@
 ## Unified Streaming LLM Interface (`backend/llm/`)
 - [`BaseLLMProvider`](../backend/llm/base.py): Async streaming interface (`stream_chat`, `generate`).
 - [`GeminiLLMProvider`](../backend/llm/providers.py): `google-genai` async streaming adapter.
+- [`GroqLLMProvider`](../backend/llm/providers.py) uses Groq's OpenAI-compatible API for streaming and benchmark token accounting. Set `GROQ_API_KEY` to use the default `openai/gpt-oss-120b` model.
 - [`OpenAILLMProvider`](../backend/llm/providers.py): `openai.AsyncOpenAI` streaming adapter (also supports custom `OPENAI_BASE_URL`).
 - [`OllamaLLMProvider`](../backend/llm/providers.py): `httpx` NDJSON streaming adapter for local Ollama (`/api/chat`).
 - [`create_llm_provider`](../backend/llm/factory.py): Selects provider from request override or `LLM_PROVIDER` environment setting.

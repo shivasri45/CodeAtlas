@@ -1,7 +1,7 @@
 from typing import Literal
 from pydantic import BaseModel, Field
 
-LLMProviderName = Literal["gemini", "openai", "ollama"]
+LLMProviderName = Literal["groq", "gemini", "openai", "ollama"]
 CitationStatus = Literal[
     "SOURCE_SUPPORTED",
     "INFERRED",

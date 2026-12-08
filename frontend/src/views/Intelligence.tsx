@@ -1,19 +1,26 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Braces, CircleStop, FileCode2, MessageSquareText, Network, Send, ShieldCheck } from 'lucide-react'
+import { Braces, CircleStop, FileCode2, Maximize2, MessageSquareText, Minimize2, Network, Send, ShieldCheck } from 'lucide-react'
 import GraphCanvas from '../components/GraphCanvas'
-import { Button, Note } from '../components/ui/primitives'
+import { Button, LoadingStatus, Note } from '../components/ui/primitives'
 import { errorText, json, sse } from '../lib/api'
 import type { Impact, Location, Repository, Verification, Workspace } from '../lib/types'
 
 const SourceEditor = lazy(() => import('../components/SourceEditor'))
 type Turn = { question: string; answer: string; verification?: Verification; error?: string; finished: boolean }
 
-export default function Intelligence({ workspace, repo, revision, repositoryPath, location, onLocation, impact, theme }: {
+export default function Intelligence({ workspace, repo, revision, repositoryPath, location, onLocation, sourceJump, finishSourceJump, impact, theme, loadingRevision }: {
   workspace?: Workspace; repo?: Repository; revision: string; repositoryPath: string
   location?: Location; onLocation: (location: Location) => void; impact?: Impact; theme: string
+  sourceJump: boolean; finishSourceJump: () => void; loadingRevision: boolean
 }) {
   const [sizes, setSizes] = useState([31, 38, 31])
+  const [graphExpanded, setGraphExpanded] = useState(false)
+  const expanded = graphExpanded && Boolean(workspace)
   const layout = useRef<HTMLDivElement>(null)
+  const graphPane = useRef<HTMLElement>(null)
+  const graphSizeButton = useRef<HTMLButtonElement>(null)
+  const sourcePane = useRef<HTMLElement>(null)
+  const sourceHeading = useRef<HTMLHeadingElement>(null)
   const [question, setQuestion] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
   const [pending, setPending] = useState(false)
@@ -28,6 +35,27 @@ export default function Intelligence({ workspace, repo, revision, repositoryPath
   useEffect(() => {
     if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight
   }, [turns])
+  useEffect(() => {
+    if (!sourceJump) return
+    finishSourceJump()
+    if (expanded) return
+    const pane = sourcePane.current
+    if (!location || !pane || !matchMedia('(max-width: 650px)').matches || pane.contains(document.activeElement)) return
+    sourceHeading.current?.focus({ preventScroll: true })
+    pane.scrollIntoView({ block: 'start' })
+  }, [sourceJump, finishSourceJump, location, expanded])
+
+  useEffect(() => {
+    if (!expanded) return
+    graphPane.current?.scrollIntoView({ block: 'start' })
+    function restoreOnEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      setGraphExpanded(false)
+      graphSizeButton.current?.focus({ preventScroll: true })
+    }
+    window.addEventListener('keydown', restoreOnEscape)
+    return () => window.removeEventListener('keydown', restoreOnEscape)
+  }, [expanded])
 
   function resize(boundary: number, delta: number, original: number[]) {
     const amount = Math.min(original[boundary + 1] - 16, Math.max(16 - original[boundary], delta))
@@ -91,15 +119,27 @@ export default function Intelligence({ workspace, repo, revision, repositoryPath
   return <>
     <div className="page-title intelligence-title"><div><h1>Intelligence workspace</h1><p>Trace dependencies, inspect source, and verify answers against the selected commit.</p></div>
       {impact && <span className="pill warning"><Network size={14} />{impact.risk_level} impact overlay</span>}</div>
-    <div className="split-panes" ref={layout} style={{ gridTemplateColumns: sizes.map(value => 'minmax(0,' + value + 'fr)').join(' 7px ') }}>
-      <section className="surface pane">
-        <header className="pane-header"><Network size={17} /><h2>Code graph</h2>{nodeCount > 0 && <span>{nodeCount} indexed</span>}</header>
+    <div className={'split-panes' + (expanded ? ' graph-expanded' : '')} ref={layout}
+      style={expanded ? undefined : { gridTemplateColumns: sizes.map(value => 'minmax(0,' + value + 'fr)').join(' 7px ') }}>
+      <section className="surface pane code-graph-pane" ref={graphPane} aria-labelledby="code-graph-heading">
+        <header className="pane-header"><Network size={17} /><h2 id="code-graph-heading">Code graph</h2>
+          <div className="graph-pane-actions">
+            {nodeCount > 0 && <span>{nodeCount} indexed</span>}
+            {workspace && <Button ref={graphSizeButton} variant="ghost" className="graph-size-button"
+              aria-label={expanded ? 'Restore split view' : 'Expand graph'} title={expanded ? 'Restore split view (Esc)' : 'Expand graph'}
+              onClick={() => setGraphExpanded(value => !value)}>
+              {expanded ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
+              {expanded ? 'Restore split view' : 'Expand'}
+            </Button>}
+          </div>
+        </header>
         {workspace ? <GraphCanvas nodes={workspace.nodes} edges={workspace.edges} onNode={onLocation} light={theme === 'light'}
-          direct={direct} transitive={transitive} /> : <Note>Import or select a repository to explore its graph.</Note>}
+          direct={direct} transitive={transitive} /> : loadingRevision ? <LoadingStatus>Loading code graph…</LoadingStatus>
+          : <Note>{repo?.status === 'ready' ? 'Graph data unavailable.' : 'Import or select a repository to explore its graph.'}</Note>}
       </section>
       {sash(0)}
-      <section className="surface pane">
-        <header className="pane-header"><FileCode2 size={17} /><h2>Source</h2>
+      <section className="surface pane" ref={sourcePane} aria-labelledby="source-heading">
+        <header className="pane-header"><FileCode2 size={17} /><h2 id="source-heading" ref={sourceHeading} tabIndex={-1}>Source</h2>
           {files.length > 0 && <select aria-label="Open file" value={location?.file_path || ''}
             onChange={event => { if (event.target.value) onLocation({ file_path: event.target.value, start_line: 1, end_line: 1 }) }}>
             <option value="">Choose file</option>
@@ -107,7 +147,7 @@ export default function Intelligence({ workspace, repo, revision, repositoryPath
             {files.map(file => <option value={file} key={file}>{file}</option>)}
           </select>}
         </header>
-        <div className="editor-pane"><Suspense fallback={<Note>Loading code editor…</Note>}>
+        <div className="editor-pane"><Suspense fallback={<LoadingStatus>Loading code editor…</LoadingStatus>}>
           <SourceEditor location={location} repositoryPath={repositoryPath} revision={workspace?.commit_sha || revision} theme={theme} />
         </Suspense></div>
       </section>
@@ -119,7 +159,8 @@ export default function Intelligence({ workspace, repo, revision, repositoryPath
             <p>Answers stream with citations you can open in the source pane.</p></div>}
           {turns.map((turn, index) => <article className="chat-turn" key={index}>
             <p className="user-message">{turn.question}</p>
-            <p className="rich-text">{turn.answer || (!turn.error && !turn.finished ? 'Looking for evidence…' : '')}</p>
+            {!turn.answer && !turn.error && !turn.finished ? <LoadingStatus>Looking for evidence…</LoadingStatus>
+              : <p className="rich-text">{turn.answer}</p>}
             {turn.error && <Note error>{turn.error}</Note>}
             {turn.verification?.citations.map((citation, citationIndex) => (
               <button className={'citation ' + (citation.status === 'SOURCE_SUPPORTED' ? 'verified' : 'unverified')}

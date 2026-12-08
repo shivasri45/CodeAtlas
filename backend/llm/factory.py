@@ -1,6 +1,6 @@
 from backend.core.config import Settings, get_settings
 from backend.llm.base import BaseLLMProvider, LLMConfigurationError
-from backend.llm.providers import GeminiLLMProvider, OllamaLLMProvider, OpenAILLMProvider
+from backend.llm.providers import GeminiLLMProvider, GroqLLMProvider, OllamaLLMProvider, OpenAILLMProvider
 
 
 def create_llm_provider(
@@ -9,6 +9,8 @@ def create_llm_provider(
 ) -> BaseLLMProvider:
     cfg = settings or get_settings()
     selected = (provider_name or cfg.llm_provider).strip().lower()
+    if selected == "groq":
+        return GroqLLMProvider(api_key=cfg.groq_api_key, default_model=cfg.groq_model)
     if selected == "gemini":
         return GeminiLLMProvider(api_key=cfg.gemini_api_key, default_model=cfg.gemini_model)
     if selected == "openai":

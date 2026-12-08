@@ -48,7 +48,7 @@ npm run dev
 
 Open [the workspace](http://localhost:5173) or [the API documentation](http://127.0.0.1:8000/docs). Vite proxies API requests to port 8000 during development. For an independently hosted build, provide `VITE_API_URL` at build time and configure the corresponding API CORS origin. Set `CODEATLAS_DEV_BACKEND` to point the Vite proxy at another local backend.
 
-Configure `LLM_PROVIDER` and the Gemini, OpenAI, or Ollama settings in `.env` for chat, architecture summaries, and answer evaluation. The default retrieval model is `BAAI/bge-base-en-v1.5`. It must be downloadable or already cached.
+The default LLM provider is Groq. Set `GROQ_API_KEY` in the root `.env` for chat, architecture summaries, and answer evaluation. `GROQ_MODEL` defaults to `openai/gpt-oss-120b`. Gemini, OpenAI, and Ollama remain available through `LLM_PROVIDER`. The default retrieval model is `BAAI/bge-base-en-v1.5`. It must be downloadable or already cached.
 
 ## Workspace
 

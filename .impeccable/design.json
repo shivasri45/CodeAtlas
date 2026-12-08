@@ -1,0 +1,590 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-08T07:07:06.497Z",
+  "title": "Design System: CodeAtlas",
+  "extensions": {
+    "colorMeta": {
+      "route-gold": {
+        "role": "primary",
+        "displayName": "Route Gold",
+        "tonalRamp": [
+          "oklch(15% 0.039 93.2)",
+          "oklch(26% 0.075 93.2)",
+          "oklch(38% 0.101 93.2)",
+          "oklch(50% 0.123 93.2)",
+          "oklch(62% 0.130 93.2)",
+          "oklch(74% 0.110 93.2)",
+          "oklch(85% 0.075 93.2)",
+          "oklch(95% 0.030 93.2)"
+        ]
+      },
+      "gold-ink": {
+        "role": "primary",
+        "displayName": "Gold Ink",
+        "tonalRamp": [
+          "oklch(15% 0.011 98.8)",
+          "oklch(26% 0.020 98.8)",
+          "oklch(38% 0.027 98.8)",
+          "oklch(50% 0.033 98.8)",
+          "oklch(62% 0.035 98.8)",
+          "oklch(74% 0.030 98.8)",
+          "oklch(85% 0.020 98.8)",
+          "oklch(95% 0.008 98.8)"
+        ]
+      },
+      "pine-masthead": {
+        "role": "secondary",
+        "displayName": "Pine Masthead",
+        "tonalRamp": [
+          "oklch(15% 0.016 161.4)",
+          "oklch(26% 0.031 161.4)",
+          "oklch(38% 0.042 161.4)",
+          "oklch(50% 0.051 161.4)",
+          "oklch(62% 0.054 161.4)",
+          "oklch(74% 0.046 161.4)",
+          "oklch(85% 0.031 161.4)",
+          "oklch(95% 0.012 161.4)"
+        ]
+      },
+      "pine-masthead-dark": {
+        "role": "secondary",
+        "displayName": "Pine Masthead Dark",
+        "tonalRamp": [
+          "oklch(15% 0.014 166.0)",
+          "oklch(26% 0.027 166.0)",
+          "oklch(38% 0.036 166.0)",
+          "oklch(50% 0.044 166.0)",
+          "oklch(62% 0.047 166.0)",
+          "oklch(74% 0.040 166.0)",
+          "oklch(85% 0.027 166.0)",
+          "oklch(95% 0.011 166.0)"
+        ]
+      },
+      "masthead-ink": {
+        "role": "secondary",
+        "displayName": "Masthead Ink",
+        "tonalRamp": [
+          "oklch(15% 0.006 116.0)",
+          "oklch(26% 0.012 116.0)",
+          "oklch(38% 0.016 116.0)",
+          "oklch(50% 0.019 116.0)",
+          "oklch(62% 0.020 116.0)",
+          "oklch(74% 0.017 116.0)",
+          "oklch(85% 0.012 116.0)",
+          "oklch(95% 0.005 116.0)"
+        ]
+      },
+      "revision-blue": {
+        "role": "secondary",
+        "displayName": "Revision Blue",
+        "tonalRamp": [
+          "oklch(15% 0.005 211.0)",
+          "oklch(26% 0.010 211.0)",
+          "oklch(38% 0.013 211.0)",
+          "oklch(50% 0.016 211.0)",
+          "oklch(62% 0.016 211.0)",
+          "oklch(74% 0.014 211.0)",
+          "oklch(85% 0.010 211.0)",
+          "oklch(95% 0.004 211.0)"
+        ]
+      },
+      "revision-blue-dark": {
+        "role": "secondary",
+        "displayName": "Revision Blue Dark",
+        "tonalRamp": [
+          "oklch(15% 0.010 226.5)",
+          "oklch(26% 0.020 226.5)",
+          "oklch(38% 0.027 226.5)",
+          "oklch(50% 0.033 226.5)",
+          "oklch(62% 0.035 226.5)",
+          "oklch(74% 0.030 226.5)",
+          "oklch(85% 0.020 226.5)",
+          "oklch(95% 0.008 226.5)"
+        ]
+      },
+      "waterway-blue": {
+        "role": "secondary",
+        "displayName": "Waterway Blue",
+        "tonalRamp": [
+          "oklch(15% 0.022 225)",
+          "oklch(26% 0.043 225)",
+          "oklch(38% 0.058 225)",
+          "oklch(50% 0.071 225)",
+          "oklch(62% 0.075 225)",
+          "oklch(74% 0.064 225)",
+          "oklch(85% 0.043 225)",
+          "oklch(95% 0.017 225)"
+        ]
+      },
+      "waterway-blue-dark": {
+        "role": "secondary",
+        "displayName": "Waterway Blue Dark",
+        "tonalRamp": [
+          "oklch(15% 0.027 233)",
+          "oklch(26% 0.052 233)",
+          "oklch(38% 0.070 233)",
+          "oklch(50% 0.085 233)",
+          "oklch(62% 0.090 233)",
+          "oklch(74% 0.076 233)",
+          "oklch(85% 0.052 233)",
+          "oklch(95% 0.021 233)"
+        ]
+      },
+      "survey-wash": {
+        "role": "tertiary",
+        "displayName": "Light Survey Wash",
+        "tonalRamp": [
+          "oklch(15% 0.023 113)",
+          "oklch(26% 0.045 113)",
+          "oklch(38% 0.060 113)",
+          "oklch(50% 0.073 113)",
+          "oklch(62% 0.077 113)",
+          "oklch(74% 0.065 113)",
+          "oklch(85% 0.045 113)",
+          "oklch(95% 0.018 113)"
+        ]
+      },
+      "survey-wash-dark": {
+        "role": "tertiary",
+        "displayName": "Dark Survey Wash",
+        "tonalRamp": [
+          "oklch(15% 0.017 159)",
+          "oklch(26% 0.032 159)",
+          "oklch(38% 0.044 159)",
+          "oklch(50% 0.053 159)",
+          "oklch(62% 0.056 159)",
+          "oklch(74% 0.048 159)",
+          "oklch(85% 0.032 159)",
+          "oklch(95% 0.013 159)"
+        ]
+      },
+      "landmark-green": {
+        "role": "tertiary",
+        "displayName": "Landmark Green",
+        "tonalRamp": [
+          "oklch(15% 0.028 151)",
+          "oklch(26% 0.055 151)",
+          "oklch(38% 0.073 151)",
+          "oklch(50% 0.089 151)",
+          "oklch(62% 0.094 151)",
+          "oklch(74% 0.080 151)",
+          "oklch(85% 0.055 151)",
+          "oklch(95% 0.022 151)"
+        ]
+      },
+      "landmark-gold": {
+        "role": "tertiary",
+        "displayName": "Landmark Gold",
+        "tonalRamp": [
+          "oklch(15% 0.040 92)",
+          "oklch(26% 0.077 92)",
+          "oklch(38% 0.103 92)",
+          "oklch(50% 0.125 92)",
+          "oklch(62% 0.132 92)",
+          "oklch(74% 0.112 92)",
+          "oklch(85% 0.077 92)",
+          "oklch(95% 0.030 92)"
+        ]
+      },
+      "landmark-blue": {
+        "role": "tertiary",
+        "displayName": "Landmark Blue",
+        "tonalRamp": [
+          "oklch(15% 0.031 240)",
+          "oklch(26% 0.060 240)",
+          "oklch(38% 0.081 240)",
+          "oklch(50% 0.099 240)",
+          "oklch(62% 0.104 240)",
+          "oklch(74% 0.088 240)",
+          "oklch(85% 0.060 240)",
+          "oklch(95% 0.024 240)"
+        ]
+      },
+      "landmark-label": {
+        "role": "neutral",
+        "displayName": "Landmark Label",
+        "tonalRamp": [
+          "oklch(15% 0.007 109.5)",
+          "oklch(26% 0.013 109.5)",
+          "oklch(38% 0.017 109.5)",
+          "oklch(50% 0.021 109.5)",
+          "oklch(62% 0.022 109.5)",
+          "oklch(74% 0.019 109.5)",
+          "oklch(85% 0.013 109.5)",
+          "oklch(95% 0.005 109.5)"
+        ]
+      },
+      "landmark-label-ink": {
+        "role": "neutral",
+        "displayName": "Landmark Label Ink",
+        "tonalRamp": [
+          "oklch(15% 0.022 134.8)",
+          "oklch(26% 0.042 134.8)",
+          "oklch(38% 0.057 134.8)",
+          "oklch(50% 0.070 134.8)",
+          "oklch(62% 0.073 134.8)",
+          "oklch(74% 0.062 134.8)",
+          "oklch(85% 0.042 134.8)",
+          "oklch(95% 0.017 134.8)"
+        ]
+      },
+      "fallback-paper": {
+        "role": "neutral",
+        "displayName": "Fallback Paper",
+        "tonalRamp": [
+          "oklch(15% 0.003 119.5)",
+          "oklch(26% 0.007 119.5)",
+          "oklch(38% 0.009 119.5)",
+          "oklch(50% 0.011 119.5)",
+          "oklch(62% 0.012 119.5)",
+          "oklch(74% 0.010 119.5)",
+          "oklch(85% 0.007 119.5)",
+          "oklch(95% 0.003 119.5)"
+        ]
+      },
+      "fallback-paper-dark": {
+        "role": "neutral",
+        "displayName": "Fallback Paper Dark",
+        "tonalRamp": [
+          "oklch(15% 0.006 166.3)",
+          "oklch(26% 0.011 166.3)",
+          "oklch(38% 0.015 166.3)",
+          "oklch(50% 0.019 166.3)",
+          "oklch(62% 0.020 166.3)",
+          "oklch(74% 0.017 166.3)",
+          "oklch(85% 0.011 166.3)",
+          "oklch(95% 0.005 166.3)"
+        ]
+      },
+      "panel-paper": {
+        "role": "neutral",
+        "displayName": "Panel Paper",
+        "tonalRamp": [
+          "oklch(15% 0.001 115.7)",
+          "oklch(26% 0.003 115.7)",
+          "oklch(38% 0.004 115.7)",
+          "oklch(50% 0.004 115.7)",
+          "oklch(62% 0.005 115.7)",
+          "oklch(74% 0.004 115.7)",
+          "oklch(85% 0.003 115.7)",
+          "oklch(95% 0.001 115.7)"
+        ]
+      },
+      "panel-paper-dark": {
+        "role": "neutral",
+        "displayName": "Panel Paper Dark",
+        "tonalRamp": [
+          "oklch(15% 0.008 163.3)",
+          "oklch(26% 0.016 163.3)",
+          "oklch(38% 0.021 163.3)",
+          "oklch(50% 0.026 163.3)",
+          "oklch(62% 0.027 163.3)",
+          "oklch(74% 0.023 163.3)",
+          "oklch(85% 0.016 163.3)",
+          "oklch(95% 0.006 163.3)"
+        ]
+      },
+      "layer-green": {
+        "role": "neutral",
+        "displayName": "Layer Green",
+        "tonalRamp": [
+          "oklch(15% 0.008 124.8)",
+          "oklch(26% 0.016 124.8)",
+          "oklch(38% 0.022 124.8)",
+          "oklch(50% 0.027 124.8)",
+          "oklch(62% 0.028 124.8)",
+          "oklch(74% 0.024 124.8)",
+          "oklch(85% 0.016 124.8)",
+          "oklch(95% 0.006 124.8)"
+        ]
+      },
+      "layer-green-dark": {
+        "role": "neutral",
+        "displayName": "Layer Green Dark",
+        "tonalRamp": [
+          "oklch(15% 0.010 159.8)",
+          "oklch(26% 0.019 159.8)",
+          "oklch(38% 0.025 159.8)",
+          "oklch(50% 0.031 159.8)",
+          "oklch(62% 0.032 159.8)",
+          "oklch(74% 0.028 159.8)",
+          "oklch(85% 0.019 159.8)",
+          "oklch(95% 0.007 159.8)"
+        ]
+      },
+      "workspace-ink": {
+        "role": "neutral",
+        "displayName": "Workspace Ink",
+        "tonalRamp": [
+          "oklch(15% 0.010 163.3)",
+          "oklch(26% 0.019 163.3)",
+          "oklch(38% 0.026 163.3)",
+          "oklch(50% 0.032 163.3)",
+          "oklch(62% 0.033 163.3)",
+          "oklch(74% 0.028 163.3)",
+          "oklch(85% 0.019 163.3)",
+          "oklch(95% 0.008 163.3)"
+        ]
+      },
+      "workspace-ink-dark": {
+        "role": "neutral",
+        "displayName": "Workspace Ink Dark",
+        "tonalRamp": [
+          "oklch(15% 0.005 127.3)",
+          "oklch(26% 0.009 127.3)",
+          "oklch(38% 0.013 127.3)",
+          "oklch(50% 0.015 127.3)",
+          "oklch(62% 0.016 127.3)",
+          "oklch(74% 0.014 127.3)",
+          "oklch(85% 0.009 127.3)",
+          "oklch(95% 0.004 127.3)"
+        ]
+      },
+      "rule-green": {
+        "role": "neutral",
+        "displayName": "Rule Green",
+        "tonalRamp": [
+          "oklch(15% 0.009 136.2)",
+          "oklch(26% 0.017 136.2)",
+          "oklch(38% 0.024 136.2)",
+          "oklch(50% 0.029 136.2)",
+          "oklch(62% 0.030 136.2)",
+          "oklch(74% 0.026 136.2)",
+          "oklch(85% 0.017 136.2)",
+          "oklch(95% 0.007 136.2)"
+        ]
+      },
+      "rule-green-dark": {
+        "role": "neutral",
+        "displayName": "Rule Green Dark",
+        "tonalRamp": [
+          "oklch(15% 0.013 150.9)",
+          "oklch(26% 0.026 150.9)",
+          "oklch(38% 0.035 150.9)",
+          "oklch(50% 0.042 150.9)",
+          "oklch(62% 0.044 150.9)",
+          "oklch(74% 0.038 150.9)",
+          "oklch(85% 0.026 150.9)",
+          "oklch(95% 0.010 150.9)"
+        ]
+      },
+      "focus-green": {
+        "role": "neutral",
+        "displayName": "Focus Green",
+        "tonalRamp": [
+          "oklch(15% 0.029 157.1)",
+          "oklch(26% 0.056 157.1)",
+          "oklch(38% 0.076 157.1)",
+          "oklch(50% 0.093 157.1)",
+          "oklch(62% 0.097 157.1)",
+          "oklch(74% 0.083 157.1)",
+          "oklch(85% 0.056 157.1)",
+          "oklch(95% 0.022 157.1)"
+        ]
+      },
+      "focus-green-dark": {
+        "role": "neutral",
+        "displayName": "Focus Green Dark",
+        "tonalRamp": [
+          "oklch(15% 0.027 158.8)",
+          "oklch(26% 0.052 158.8)",
+          "oklch(38% 0.069 158.8)",
+          "oklch(50% 0.085 158.8)",
+          "oklch(62% 0.089 158.8)",
+          "oklch(74% 0.076 158.8)",
+          "oklch(85% 0.052 158.8)",
+          "oklch(95% 0.020 158.8)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Code atlas title on Overview."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Workspace page titles."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Panel and section headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Workspace body text."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Labels and secondary details."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Code identifiers and revision values."
+      },
+      "landmark-label": {
+        "displayName": "Landmark Label",
+        "purpose": "Waypoint names on the trail."
+      }
+    },
+    "shadows": [
+      {
+        "name": "landmark-keyboard-ring",
+        "value": "0 0 0 2px #fff8d4",
+        "purpose": "Pale inner ring paired with the dark landmark focus outline."
+      }
+    ],
+    "motion": [
+      {
+        "name": "control-color",
+        "value": "140ms ease",
+        "purpose": "Button colors and navigation text colors."
+      },
+      {
+        "name": "navigation-indicator",
+        "value": "160ms ease",
+        "purpose": "Navigation underline color."
+      },
+      {
+        "name": "workspace-arrive",
+        "value": "200ms cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "Opacity for workspace changes when reduced motion is off."
+      },
+      {
+        "name": "progress-fill",
+        "value": "260ms cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "Import progress fill when reduced motion is off."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact-header",
+        "value": "1020px"
+      },
+      {
+        "name": "compact-panes",
+        "value": "860px"
+      },
+      {
+        "name": "stack-overview-landmarks",
+        "value": "780px"
+      },
+      {
+        "name": "stack-workspace",
+        "value": "650px"
+      },
+      {
+        "name": "compact-evidence",
+        "value": "365px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Gold action for the main task.",
+      "html": "<button class=\"ds-button-primary\" type=\"button\">Open code graph <svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14m-7-7 7 7-7 7\" /></svg></button>",
+      "css": ".ds-button-primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 7px 12px; font: 650 14px/1.5 \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; white-space: nowrap; border: 1px solid transparent; border-radius: 6px; background: var(--atlas-action, #efd066); color: var(--primary-ink, #292510); } .ds-button-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--atlas-action, #efd066), #9b681d 14%); } .ds-button-primary:focus-visible { outline: 2px solid hsl(var(--primary, 150 56% 27%)); outline-offset: 2px; } .ds-button-primary:disabled { opacity: .62; cursor: not-allowed; } @media (prefers-reduced-motion: no-preference) { .ds-button-primary { transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease; } }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Bordered paper button for a supporting action.",
+      "html": "<button class=\"ds-button-secondary\" type=\"button\">Show on graph</button>",
+      "css": ".ds-button-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 7px 12px; font: 650 14px/1.5 \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; white-space: nowrap; border: 1px solid hsl(var(--border, 102 19% 80%)); border-radius: 6px; background: hsl(var(--card, 72 34% 98%)); color: hsl(var(--foreground, 152 28% 15%)); } .ds-button-secondary:hover:not(:disabled) { background: var(--accent-soft, #dfead2); color: var(--accent-text, #215a42); } .ds-button-secondary:focus-visible { outline: 2px solid hsl(var(--primary, 150 56% 27%)); outline-offset: 2px; } .ds-button-secondary:disabled { opacity: .62; cursor: not-allowed; } @media (prefers-reduced-motion: no-preference) { .ds-button-secondary { transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease; } }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Low-emphasis action on a transparent base.",
+      "html": "<button class=\"ds-button-ghost\" type=\"button\">Expand</button>",
+      "css": ".ds-button-ghost { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 7px 12px; font: 650 14px/1.5 \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; white-space: nowrap; border: 1px solid transparent; border-radius: 6px; background: transparent; color: hsl(var(--muted, 148 12% 34%)); } .ds-button-ghost:hover:not(:disabled) { background: var(--accent-soft, #dfead2); color: var(--accent-text, #215a42); } .ds-button-ghost:focus-visible { outline: 2px solid hsl(var(--primary, 150 56% 27%)); outline-offset: 2px; } .ds-button-ghost:disabled { opacity: .62; cursor: not-allowed; } @media (prefers-reduced-motion: no-preference) { .ds-button-ghost { transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease; } }"
+    },
+    {
+      "name": "Repository URL Field",
+      "kind": "input",
+      "refersTo": "text-field",
+      "description": "A labeled text field on a solid paper surface.",
+      "html": "<label class=\"ds-field\">Public GitHub URL <input type=\"url\" placeholder=\"https://github.com/owner/repository\" /></label>",
+      "css": ".ds-field { display: grid; gap: 5px; font: 600 13px/1.5 \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; color: hsl(var(--muted, 148 12% 34%)); } .ds-field input { min-width: 0; background: hsl(var(--card, 72 34% 98%)); border: 1px solid hsl(var(--border, 102 19% 80%)); border-radius: 6px; padding: 9px 11px; color: hsl(var(--foreground, 152 28% 15%)); font: 400 14px/1.5 \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; } .ds-field input::placeholder { color: hsl(var(--muted, 148 12% 34%)); opacity: 1; } .ds-field input:focus-visible { outline: 2px solid hsl(var(--primary, 150 56% 27%)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Workspace Navigation",
+      "kind": "nav",
+      "refersTo": "workspace-nav",
+      "description": "Navigation inside the floating pine masthead, with a gold current-view underline.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Workspace\"><button type=\"button\" aria-current=\"page\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\" /><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\" /><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\" /><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\" /></svg> Overview</button><button type=\"button\">Intelligence</button></nav>",
+      "css": ".ds-nav { display: flex; align-items: stretch; gap: 14px; background: var(--bar, #204634); min-height: 64px; padding: 0 17px; border-radius: 12px 12px 0 0; } .ds-nav button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--atlas-nav-muted, #ccdccc); font: 550 14px/1.5 \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; padding: 0 3px; } .ds-nav button:hover, .ds-nav button[aria-current] { color: var(--atlas-nav-ink, #f2f5e6); } .ds-nav button[aria-current] { border-bottom-color: var(--atlas-action, #efd066); font-weight: 700; } .ds-nav button:focus-visible { outline: 2px solid var(--atlas-action, #efd066); outline-offset: -4px; }"
+    },
+    {
+      "name": "Revision Toolbar",
+      "kind": "custom",
+      "refersTo": "revision-toolbar",
+      "description": "Blue toolbar for repository, branch and commit selectors and symbol search.",
+      "html": "<div class=\"ds-revision\"><div class=\"ds-revision-selectors\"><select aria-label=\"Repository\"><option>Repository</option></select><select aria-label=\"Branch\"><option>HEAD</option></select><select class=\"ds-revision-commit\" aria-label=\"Commit\"><option>Branch tip</option></select></div><input type=\"search\" aria-label=\"Search symbols\" placeholder=\"Search symbols…\"></div>",
+      "css": ".ds-revision { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 7px 16px; min-height: 55px; padding: 0 12px; border-top: 1px solid color-mix(in srgb, var(--atlas-water, #abcdd8), var(--bar, #204634) 35%); border-radius: 0 0 11px 11px; background: var(--atlas-revision, #deedf0); font: 400 14px/1.5 \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; } .ds-revision-selectors { display: flex; flex-wrap: wrap; gap: 7px; } .ds-revision :is(select, input) { min-width: 0; height: 34px; padding: 0 9px; border: 1px solid hsl(var(--border, 102 19% 80%)); border-radius: 6px; background: hsl(var(--card, 72 34% 98%)); color: hsl(var(--foreground, 152 28% 15%)); font: inherit; } .ds-revision .ds-revision-commit { font-family: var(--mono, \"Cascadia Mono\", Consolas, monospace); font-size: 12px; } .ds-revision input { width: min(100%, 185px); } .ds-revision input::placeholder { color: hsl(var(--muted, 148 12% 34%)); } .ds-revision :is(select, input):focus-visible { outline: 2px solid hsl(var(--primary, 150 56% 27%)); outline-offset: 2px; } @media (max-width: 650px) { .ds-revision { padding-block: 8px; } .ds-revision input { width: 100%; } }"
+    },
+    {
+      "name": "Coverage Status Chip",
+      "kind": "chip",
+      "refersTo": "status-chip",
+      "description": "Compact status text with a thin border and a green fill for confirmed coverage.",
+      "html": "<span class=\"ds-chip\">runtime confirmed</span>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid hsl(var(--border, 102 19% 80%)); border-radius: 5px; padding: 3px 7px; font: 400 12px/1.5 \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; color: var(--good, #22674e); background: var(--accent-soft, #dfead2); }"
+    },
+    {
+      "name": "Data Card",
+      "kind": "card",
+      "refersTo": "data-card",
+      "description": "A quiet paper frame for a workspace result.",
+      "html": "<section class=\"ds-card\"><h2>What-if change</h2><p>Estimate which symbols, endpoints, and tests a change could affect.</p></section>",
+      "css": ".ds-card { border: 1px solid hsl(var(--border, 102 19% 80%)); border-radius: var(--radius, 12px); padding: 18px; background: hsl(var(--card, 72 34% 98%)); color: hsl(var(--foreground, 152 28% 15%)); font: 400 15px/1.5 \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; } .ds-card h2 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.015em; } .ds-card p { margin: 6px 0 0; color: hsl(var(--muted, 148 12% 34%)); font-size: 14px; }"
+    },
+    {
+      "name": "Landmark Trail",
+      "kind": "custom",
+      "refersTo": "landmark-trail",
+      "description": "Six standalone waypoints follow a gold trail that bends across two rows at narrow widths.",
+      "html": "<div class=\"ds-landmark-preview\"><ul class=\"ds-landmark-trail\" aria-label=\"Coding landmarks\"><li><button class=\"ds-landmark-stop ds-landmark-green\" type=\"button\" aria-pressed=\"true\"><span class=\"ds-landmark-marker\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z\"></path><path d=\"m7 16.5-4.74-2.85\"></path><path d=\"m7 16.5 5-3\"></path><path d=\"M7 16.5v5.17\"></path><path d=\"M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z\"></path><path d=\"m17 16.5-5-3\"></path><path d=\"m17 16.5 4.74-2.85\"></path><path d=\"M17 16.5v5.17\"></path><path d=\"M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z\"></path><path d=\"M12 8 7.26 5.15\"></path><path d=\"m12 8 4.74-2.85\"></path><path d=\"M12 13.5V8\"></path></svg></span><span class=\"ds-landmark-label\">Modules</span></button></li><li><button class=\"ds-landmark-stop ds-landmark-green\" type=\"button\" aria-pressed=\"false\"><span class=\"ds-landmark-marker\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1\"></path><path d=\"M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1\"></path></svg></span><span class=\"ds-landmark-label\">Functions</span></button></li><li><button class=\"ds-landmark-stop ds-landmark-yellow\" type=\"button\" aria-pressed=\"false\"><span class=\"ds-landmark-marker\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"></path><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"></path><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"></path></svg></span><span class=\"ds-landmark-label\">Classes</span></button></li><li><button class=\"ds-landmark-stop ds-landmark-yellow\" type=\"button\" aria-pressed=\"false\"><span class=\"ds-landmark-marker\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 13v8\"></path><path d=\"M12 3v3\"></path><path d=\"M18 6a2 2 0 0 1 1.387.56l2.307 2.22a1 1 0 0 1 0 1.44l-2.307 2.22A2 2 0 0 1 18 13H6a2 2 0 0 1-1.387-.56l-2.306-2.22a1 1 0 0 1 0-1.44l2.306-2.22A2 2 0 0 1 6 6z\"></path></svg></span><span class=\"ds-landmark-label\">API routes</span></button></li><li><button class=\"ds-landmark-stop ds-landmark-blue\" type=\"button\" aria-pressed=\"false\"><span class=\"ds-landmark-marker\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\"></path><path d=\"M6.453 15h11.094\"></path><path d=\"M8.5 2h7\"></path></svg></span><span class=\"ds-landmark-label\">Tests</span></button></li><li><button class=\"ds-landmark-stop ds-landmark-blue\" type=\"button\" aria-pressed=\"false\"><span class=\"ds-landmark-marker\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"18\" r=\"3\"></circle><circle cx=\"6\" cy=\"6\" r=\"3\"></circle><circle cx=\"18\" cy=\"6\" r=\"3\"></circle><path d=\"M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9\"></path><path d=\"M12 12v3\"></path></svg></span><span class=\"ds-landmark-label\">Dependencies</span></button></li></ul></div>",
+      "css": ".ds-landmark-preview { container-type: inline-size; } .ds-landmark-green { --pin-ground: #284f35; --pin-ink: #eef7dc; --marker-ground: #c4df9c; } .ds-landmark-yellow { --pin-ground: #f0cf60; --pin-ink: #342a0d; --marker-ground: #efcf6c; } .ds-landmark-blue { --pin-ground: #245978; --pin-ink: #f0f8f9; --marker-ground: #a6d5ea; } .ds-landmark-trail { grid-area: trail; position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 0; } .ds-landmark-trail::before { content: ''; position: absolute; top: 23px; inset-inline: 8.33%; height: 18px; background: var(--atlas-action, #efd066); clip-path: polygon(0 0, 23% 0, 34% 72%, 66% 72%, 77% 0, 100% 0, 100% 24%, 77% 24%, 66% 96%, 34% 96%, 23% 24%, 0 24%); } .ds-landmark-trail li { display: flex; justify-content: center; z-index: 0; } .ds-landmark-trail li:nth-child(3),.ds-landmark-trail li:nth-child(4) { transform: translateY(13px); } .ds-landmark-stop { display: grid; justify-items: center; gap: 6px; min-width: 64px; min-height: 70px; padding: 7px 5px 4px; border-radius: 6px; } .ds-landmark-marker { display: grid; place-items: center; width: 37px; height: 37px; border: 1px solid #f9fae9; transform: rotate(-45deg); border-radius: 50% 50% 50% 5px; background: var(--pin-ground); color: var(--pin-ink); } .ds-landmark-marker svg { transform: rotate(45deg); } .ds-landmark-label { padding: 3px 9px; border: 1px solid #365039; border-radius: 4px; background: #f9fae9; color: #20390f; font-size: 13px; font-weight: 700; line-height: 1.3; } .ds-landmark-stop:is(:hover, [aria-pressed=\"true\"]) .ds-landmark-marker { outline: 2px solid #fbf5c8; outline-offset: 2px; } .ds-landmark-stop[aria-pressed=\"true\"] .ds-landmark-label { background: var(--atlas-action, #efd066); border-color: #615019; } .ds-landmark-stop:focus-visible { z-index: 1; outline: 2px solid #20390f; outline-offset: 2px; box-shadow: 0 0 0 2px #fff8d4; } .ds-landmark-trail { grid-area: auto; padding: 0 0 13px; list-style: none; } .ds-landmark-stop { border: 0; background: transparent; font-family: \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; } @media (max-width: 780px) { .ds-landmark-trail { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 78px; row-gap: 12px; } .ds-landmark-trail::before { inset-inline: 16.67% calc(16.67% - 18px); height: 94px; background: none; clip-path: none; border: 4px solid var(--atlas-action, #efd066); border-left: 0; border-radius: 0 18px 18px 0; } .ds-landmark-trail li:nth-child(3),.ds-landmark-trail li:nth-child(4) { transform: none; } .ds-landmark-trail li:nth-child(4) { grid-area: 2 / 3; } .ds-landmark-trail li:nth-child(5) { grid-area: 2 / 2; } .ds-landmark-trail li:nth-child(6) { grid-area: 2 / 1; } .ds-landmark-trail { padding-bottom: 0; } } @container (max-width: 490px) { .ds-landmark-trail { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 78px; row-gap: 12px; } .ds-landmark-trail::before { inset-inline: 16.67% calc(16.67% - 18px); height: 94px; background: none; clip-path: none; border: 4px solid var(--atlas-action, #efd066); border-left: 0; border-radius: 0 18px 18px 0; } .ds-landmark-trail li:nth-child(3),.ds-landmark-trail li:nth-child(4) { transform: none; } .ds-landmark-trail li:nth-child(4) { grid-area: 2 / 3; } .ds-landmark-trail li:nth-child(5) { grid-area: 2 / 2; } .ds-landmark-trail li:nth-child(6) { grid-area: 2 / 1; } .ds-landmark-trail { padding-bottom: 0; } }"
+    },
+    {
+      "name": "Landmark Detail",
+      "kind": "custom",
+      "refersTo": "landmark-detail",
+      "description": "An opaque paper surface with the selected landmark’s short definition and example.",
+      "html": "<aside class=\"ds-landmark-detail\" aria-live=\"polite\" aria-atomic=\"true\"><h2><svg aria-hidden=\"true\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2.97 12.92A2 2 0 0 0 2 14.63v2.74a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 18.5v-5L7 10.5Z\" /><path d=\"m7 16.5-4.74-2.85M7 16.5l5-3m-5 3v4.67m5-7.67 5-3 4.03 2.42a2 2 0 0 1 .97 1.71v2.74a2 2 0 0 1-.97 1.71l-3 1.8a2 2 0 0 1-2.06 0L12 18.5m5-2 4.74-2.85M17 16.5l-5-3m5 3v4.67M7 10.5V6.63a2 2 0 0 1 .97-1.71l3-1.8a2 2 0 0 1 2.06 0l3 1.8A2 2 0 0 1 17 6.63v3.87M12 8.5 7.26 5.65M12 8.5l4.74-2.85M12 8.5v5\" /></svg> Modules</h2><p>Modules group related code so it can be reused and maintained in one place.</p><p>A payments module might contain currency conversion and invoice helpers.</p></aside>",
+      "css": ".ds-landmark-detail { padding: clamp(17px, 2.4vw, 27px); border: 1px solid hsl(var(--border, 102 19% 80%)); border-radius: var(--radius, 12px); background: color-mix(in srgb, #c4df9c 15%, hsl(var(--card, 72 34% 98%))); color: hsl(var(--foreground, 152 28% 15%)); font: 400 15px/1.55 \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif; } :host-context(.dark) .ds-landmark-detail { background: color-mix(in srgb, #c4df9c 9%, hsl(var(--card, 151 21% 16%))); } .ds-landmark-detail h2 { display: flex; align-items: center; gap: 9px; margin: 0 0 7px; font-size: 22px; font-weight: 650; letter-spacing: -.015em; } .ds-landmark-detail h2 svg { flex: none; } .ds-landmark-detail p { margin: 0; } .ds-landmark-detail p + p { margin-top: 8px; color: hsl(var(--muted, 148 12% 34%)); font-size: 14px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Coding Survey Atlas",
+    "overview": "CodeAtlas takes its visual cues from the folded green topographic map in its logo. A continuous survey sheet fills the viewport across the workspace. Contour lines, mineral blue waterways and fine gold roads remain visible around the floating header and between solid paper reading surfaces.\n\nOverview introduces general coding concepts through six waypoints and short examples, available before import. The shared terrain gives each view a consistent setting. Revision controls, dependency graphs, metrics and source panels keep indexed repository evidence easy to read.",
+    "keyCharacteristics": [
+      "A fixed, full-viewport topographic backdrop across all workspace views.",
+      "A floating pine masthead, blue revision toolbar and gold primary actions.",
+      "Solid paper reading surfaces and standalone labeled waypoints.",
+      "Light and dark terrain washes paired with theme-specific interface colors."
+    ],
+    "rules": [
+      {
+        "name": "The Labeled Landmark Rule",
+        "body": "Pair each marker color with a distinct icon and visible name. Show selection with both a marker outline and a gold label.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do carry visible terrain and waterways through the workspace in both themes.",
+      "Do place reading surfaces over the shared terrain and give each waypoint an icon, name and visible selected state.",
+      "Do keep the selected repository and revision visible around evidence tools."
+    ],
+    "donts": [
+      "Don't use generic waypoint positions or decorative routes to represent repository relationships.",
+      "Don't give routine secondary actions the gold primary fill."
+    ]
+  }
+}

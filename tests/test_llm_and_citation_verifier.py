@@ -48,6 +48,8 @@ class FakeStreamingLLM(BaseLLMProvider):
 
 
 def test_llm_factory_and_configuration_errors() -> None:
+    with pytest.raises(LLMConfigurationError, match="GROQ_API_KEY"):
+        create_llm_provider(settings=Settings(llm_provider="groq", groq_api_key=None))
     with pytest.raises(LLMConfigurationError):
         create_llm_provider("gemini", Settings(gemini_api_key=None))
     with pytest.raises(LLMConfigurationError):
@@ -63,6 +65,39 @@ def test_llm_factory_and_configuration_errors() -> None:
     assert isinstance(o, OpenAILLMProvider)
     ol = create_llm_provider("ollama", Settings(ollama_base_url="http://localhost:11434"))
     assert isinstance(ol, OllamaLLMProvider)
+
+
+@pytest.mark.asyncio
+async def test_groq_stream_and_usage_use_groq_endpoint(monkeypatch) -> None:
+    import openai
+
+    sdk = openai.AsyncOpenAI
+    requests = []
+
+    def respond(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        assert str(request.url) == "https://api.groq.com/openai/v1/chat/completions"
+        assert request.headers["authorization"] == "Bearer test-groq-key"
+        assert body["model"] == "openai/gpt-oss-120b"
+        if body.get("stream"):
+            return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                                  text='data: {"choices":[{"delta":{"content":"Groq answer"}}]}\n\ndata: [DONE]\n\n')
+        return httpx.Response(200, json={
+            "choices": [{"message": {"role": "assistant", "content": "Measured answer"}}],
+            "usage": {"total_tokens": 42},
+        })
+
+    def client(**kwargs):
+        return sdk(**kwargs, http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond)))
+
+    monkeypatch.setattr(openai, "AsyncOpenAI", client)
+    provider = create_llm_provider(settings=Settings(llm_provider="groq", groq_api_key="test-groq-key"))
+    assert provider.provider_name == "groq"
+    assert await provider.generate("system", "question") == "Groq answer"
+    measured = await provider.generate_measured("system", "question")
+    assert (measured.text, measured.total_tokens) == ("Measured answer", 42)
+    assert len(requests) == 2
 
 
 @pytest.mark.asyncio

@@ -24,3 +24,15 @@ export function Card({ className, ...props }: HTMLAttributes<HTMLElement>) {
 export function Note({ children, error = false }: { children: React.ReactNode; error?: boolean }) {
   return <p className={error ? 'note note-error' : 'note'} role={error ? 'alert' : undefined}>{children}</p>
 }
+
+export function LoadingStatus({ children }: { children: React.ReactNode }) {
+  return <p className="note loading-status" role="status"><span className="activity-indicator" aria-hidden="true" />{children}</p>
+}
+
+export function ProgressBar({ label, value, max }: { label: string; value: number; max: number }) {
+  const fraction = Math.min(1, Math.max(0, value / max))
+  return <div className="progress-track">
+    <progress className="sr-only" aria-label={label} value={value} max={max} />
+    <span className="progress-fill" aria-hidden="true" style={{ transform: `scaleX(${fraction})` }} />
+  </div>
+}

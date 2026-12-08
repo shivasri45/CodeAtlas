@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BarChart3, BookOpen, ChartNoAxesCombined, FlaskConical, GitPullRequest, Upload } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Button, Card, Note } from '../components/ui/primitives'
+import { Button, Card, Note, ProgressBar } from '../components/ui/primitives'
 import { api, errorText, json, url } from '../lib/api'
 import type { Impact, Location, Plan, Repository, Run, Workspace } from '../lib/types'
 
@@ -67,7 +67,9 @@ function Evaluation() {
       <p>35 reviewed questions against pinned ItsDangerous and MarkupSafe releases.</p></div></div>
     <div className="toolbar"><label className="field"><span>Run mode</span><select aria-label="Run mode" value={generation} onChange={event => setGeneration(event.target.value)}>
       <option value="off">Retrieval only</option><option value="llm">Retrieval and LLM answers</option>
-    </select></label><Button onClick={() => void start()} disabled={busy || running}><FlaskConical size={17} />Run benchmark</Button></div>
+    </select></label><Button onClick={() => void start()} disabled={busy || running} aria-busy={busy || running}>
+      {!busy && !running && <FlaskConical size={17} />}{busy ? 'Starting benchmark…' : running ? 'Benchmark in progress…' : 'Run benchmark'}
+    </Button></div>
     {error && <Note error>{error}</Note>}
     {runs.length > 0 && <div className="toolbar separated">
       <label className="field"><span>Result</span><select aria-label="Benchmark result" value={selected} onChange={event => setSelected(event.target.value)}>
@@ -81,7 +83,7 @@ function Evaluation() {
     {run && (run.status === 'queued' || run.status === 'running') && <div className="import-progress">
       <div><span>{run.status === 'queued' ? 'Benchmark queued' : 'Evaluating pinned commits'}</span>
         <strong>{run.completed_questions} / {run.total_questions}</strong></div>
-      <progress aria-label="Benchmark progress" value={run.completed_questions} max={run.total_questions || 35} />
+      <ProgressBar label="Benchmark progress" value={run.completed_questions} max={run.total_questions || 35} />
     </div>}
     {run?.status === 'completed' && (values.some(item => item.value != null) ? <>
       <div className="benchmark-chart" role="img" aria-label={'Comparison of ' + metrics.find(([key]) => key === metric)?.[1]}>
@@ -90,7 +92,7 @@ function Evaluation() {
           <XAxis dataKey="name" stroke="hsl(var(--muted))" tickLine={false} fontSize={12} />
           <YAxis stroke="hsl(var(--muted))" tickLine={false} domain={percent ? [0, 100] : [0, 'auto']} unit={percent ? '%' : ''} fontSize={12} />
           <Tooltip cursor={{ fill: 'hsl(var(--border))' }} contentStyle={{ background: 'hsl(var(--card))', color: 'hsl(var(--foreground))', borderColor: 'hsl(var(--border))' }} />
-          <Bar dataKey="value" name={metrics.find(([key]) => key === metric)?.[1]} fill="#9579fa" radius={[6, 6, 0, 0]} />
+          <Bar dataKey="value" name={metrics.find(([key]) => key === metric)?.[1]} fill="hsl(var(--primary))" radius={[2, 2, 0, 0]} />
         </BarChart></ResponsiveContainer>
       </div>
       <div className="table-scroll"><table><thead><tr><th>Retrieval mode</th><th>Value</th><th>Questions with runtime evidence</th></tr></thead>
@@ -116,23 +118,24 @@ export default function Lab({ repo, workspace, repositoryPath, openFile, onImpac
   const [file, setFile] = useState<File>()
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'impact' | 'coverage' | 'onboarding'>()
   const symbols = useMemo(() => workspace?.nodes.filter(item => item.type !== 'FILE') ?? [], [workspace])
   const dependencies = workspace?.edges.filter(edge => edge.source === target && ['CALLS', 'IMPORTS', 'INHERITS'].includes(edge.type)) ?? []
 
-  async function task(work: () => Promise<void>) {
-    setBusy(true)
+  async function task(action: NonNullable<typeof busy>, work: () => Promise<void>) {
+    if (busy) return
+    setBusy(action)
     setError('')
     setMessage('')
     try { await work() }
     catch (cause) { setError(errorText(cause)) }
-    finally { setBusy(false) }
+    finally { setBusy(undefined) }
   }
   async function simulate(event: React.FormEvent) {
     event.preventDefault()
     if (!repo || !workspace) return
     setImpact(undefined)
-    await task(async () => setImpact(await api<Impact>('/api/impact/analyze', json({
+    await task('impact', async () => setImpact(await api<Impact>('/api/impact/analyze', json({
       repository_id: repo.id, commit_sha: workspace.commit_sha, target_symbol_id: target, action,
       dependency_target_id: action === 'REMOVE_DEPENDENCY' ? dependency : undefined,
     }))))
@@ -142,12 +145,12 @@ export default function Lab({ repo, workspace, repositoryPath, openFile, onImpac
     if (!workspace) return
     setPlan(undefined)
     setAnswers({})
-    await task(async () => setPlan(await api<Plan>(url(repositoryPath + '/onboarding', { ref: workspace.commit_sha, role }))))
+    await task('onboarding', async () => setPlan(await api<Plan>(url(repositoryPath + '/onboarding', { ref: workspace.commit_sha, role }))))
   }
   async function upload(event: React.FormEvent) {
     event.preventDefault()
     if (!workspace || !repo || !file) return
-    await task(async () => {
+    await task('coverage', async () => {
       await api(url('/api/runtime/import', { repository_id: repo.id, ref: workspace.commit_sha }), {
         method: 'POST', headers: { 'Content-Type': file.name.toLowerCase().endsWith('.xml') ? 'application/xml' : 'application/json' },
         body: file,
@@ -179,8 +182,8 @@ export default function Lab({ repo, workspace, repositoryPath, openFile, onImpac
             onChange={event => setDependency(event.target.value)}><option value="">Choose dependency</option>
             {[...new Set(dependencies.map(edge => edge.target))].map(id => <option key={id}>{id}</option>)}
           </select></label>}
-          <Button type="submit" disabled={!workspace || busy || !symbols.some(symbol => symbol.id === target)
-            || (action === 'REMOVE_DEPENDENCY' && !dependency)}>Simulate change</Button>
+          <Button type="submit" disabled={!workspace || Boolean(busy) || !symbols.some(symbol => symbol.id === target)
+            || (action === 'REMOVE_DEPENDENCY' && !dependency)} aria-busy={busy === 'impact'}>{busy === 'impact' ? 'Simulating…' : 'Simulate change'}</Button>
         </form>
         {impact && <div className="impact-result">
           <div className="section-heading"><h3>Impact results</h3><span className="pill warning">{impact.risk_level}</span>
@@ -198,7 +201,8 @@ export default function Lab({ repo, workspace, repositoryPath, openFile, onImpac
         <form className="toolbar" onSubmit={event => void upload(event)}>
           <input aria-label="Coverage artifact" type="file" accept=".xml,.json,application/xml,application/json"
             onChange={event => setFile(event.target.files?.[0])} />
-          <Button variant="secondary" type="submit" disabled={!file || !workspace || busy}>Import evidence</Button>
+          <Button variant="secondary" type="submit" disabled={!file || !workspace || Boolean(busy)}
+            aria-busy={busy === 'coverage'}>{busy === 'coverage' ? 'Importing evidence…' : 'Import evidence'}</Button>
         </form>
       </Card>
     </>}
@@ -207,7 +211,8 @@ export default function Lab({ repo, workspace, repositoryPath, openFile, onImpac
       <form className="toolbar" onSubmit={event => void onboard(event)}>
         <label className="field"><span>Role</span><select value={role} onChange={event => setRole(event.target.value)}>
           <option value="backend">Backend developer</option><option value="testing">Test engineer</option><option value="reviewer">Code reviewer</option>
-        </select></label><Button type="submit" disabled={!workspace || busy}>Generate path</Button>
+        </select></label><Button type="submit" disabled={!workspace || Boolean(busy)}
+          aria-busy={busy === 'onboarding'}>{busy === 'onboarding' ? 'Generating path…' : 'Generate path'}</Button>
       </form>
       {plan && <div className="onboarding">
         <h3>Reading order</h3><ol>{plan.reading_order.map(step => <li key={step.symbol_id}>

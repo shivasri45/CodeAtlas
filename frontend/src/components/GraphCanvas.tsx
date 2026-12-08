@@ -2,14 +2,35 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import cytoscape, { type Core, type ElementDefinition } from 'cytoscape'
 import { Focus, GitFork, Search } from 'lucide-react'
 import type { Edge, Node } from '../lib/types'
+import { graphView, type Direction } from '../lib/graphView'
 import { Button, Note } from './ui/primitives'
 
-const color: Record<string, string> = {
-  CALLS: '#8b79f1', IMPORTS: '#4aaec9', INHERITS: '#f3a960', TESTS: '#58c999',
-  DEFINES: '#535f79', CONTAINS: '#535f79', CO_CHANGED: '#d38be7', ADDED: '#4ac997', REMOVED: '#e77b87',
+type Line = 'solid' | 'dashed' | 'dotted'
+const relationships: Record<string, { label: string; light: string; dark: string; line: Line }> = {
+  CALLS: { label: 'Calls', light: '#187452', dark: '#77d6ac', line: 'solid' },
+  IMPORTS: { label: 'Imports', light: '#225f9e', dark: '#91bdff', line: 'dashed' },
+  INHERITS: { label: 'Inherits', light: '#975716', dark: '#ffbd77', line: 'dotted' },
+  TESTS: { label: 'Tests', light: '#206674', dark: '#99dce6', line: 'dotted' },
+  ADDED: { label: 'Added', light: '#187452', dark: '#77d6ac', line: 'solid' },
+  REMOVED: { label: 'Removed', light: '#a83241', dark: '#ff9ba2', line: 'dashed' },
+}
+
+const nodeKinds = {
+  MODULE: { label: 'Module', shape: 'round-rectangle', light: '#3573ad', dark: '#90b9ef' },
+  CLASS: { label: 'Class', shape: 'diamond', light: '#92601d', dark: '#e6b373' },
+  FUNCTION: { label: 'Function', shape: 'ellipse', light: '#287454', dark: '#8cc9a7' },
+  METHOD: { label: 'Method', shape: 'triangle', light: '#286779', dark: '#9bd6df' },
+  FILE: { label: 'File', shape: 'rectangle', light: '#606b86', dark: '#bdc7e0' },
+} as const
+
+function relationship(kind: string) {
+  return relationships[kind] ?? { label: kind.toLowerCase().replaceAll('_', ' '), light: '#52635a', dark: '#adbdb3', line: 'dotted' as const }
+}
+
+function nodeKind(kind: string) {
+  return nodeKinds[kind as keyof typeof nodeKinds]
 }
 const initialKinds = new Set(['CALLS', 'IMPORTS', 'INHERITS', 'TESTS', 'ADDED', 'REMOVED'])
-const limit = 350
 const noImpact: string[] = []
 
 export default function GraphCanvas({ nodes, edges, onNode, direct = noImpact, transitive = noImpact, light = false }: {
@@ -22,7 +43,8 @@ export default function GraphCanvas({ nodes, edges, onNode, direct = noImpact, t
   callback.current = onNode
   const [query, setQuery] = useState('')
   const [active, setActive] = useState('')
-  const [direction, setDirection] = useState<'all' | 'upstream' | 'downstream'>('all')
+  const [direction, setDirection] = useState<Direction>('all')
+  const [depth, setDepth] = useState(1)
   const [excluded, setExcluded] = useState<Set<string>>(new Set())
   const [included, setIncluded] = useState<Set<string>>(new Set())
   const kindList = useMemo(() => [...new Set(edges.map(edge => edge.type))].sort(), [edges])
@@ -37,68 +59,65 @@ export default function GraphCanvas({ nodes, edges, onNode, direct = noImpact, t
     node.type !== 'FILE' && (node.id + ' ' + node.label).toLowerCase().includes(query.trim().toLowerCase()),
   ).slice(0, 20) : []
 
+  const view = useMemo(() => graphView(nodes, visibleEdges, active, direction, [...direct, ...transitive], depth),
+    [nodes, visibleEdges, active, direction, direct, transitive, depth])
+  const drawnKinds = [...new Set(view.ids.map(id => byId.get(id)!.type))]
+  const drawnRelationships = [...new Set(view.edges.map(edge => edge.type))]
+  const tone = light ? 'light' : 'dark'
   const elements = useMemo(() => {
-    const eligible = nodes.filter(node => node.type !== 'FILE')
-    const order = new Set<string>()
-    if (active && byId.has(active)) {
-      order.add(active)
-      for (const edge of visibleEdges) {
-        if (edge.source === active) order.add(edge.target)
-        if (edge.target === active) order.add(edge.source)
-      }
-    }
-    for (const id of [...direct, ...transitive]) order.add(id)
-    for (const node of eligible) order.add(node.id)
-    const selected = [...order].filter(id => byId.has(id)).slice(0, limit)
-    const subset = new Set(selected)
     const directIds = new Set(direct)
     const transitiveIds = new Set(transitive)
-    const result: ElementDefinition[] = selected.map(id => {
+    const result: ElementDefinition[] = view.ids.map(id => {
       const node = byId.get(id)!
       return { data: {
-        id, label: node.label, type: node.type,
+        id, label: node.label, type: node.type, hop: view.distance.get(id) ?? 0,
         coverage: node.coverage_status === 'UNMEASURED' ? '' : node.runtime_status || '',
         impact: directIds.has(id) ? 'direct' : transitiveIds.has(id) ? 'transitive' : 'none',
       } }
     })
-    visibleEdges.forEach((edge, index) => {
-      if (subset.has(edge.source) && subset.has(edge.target)) {
-        result.push({ data: { id: '$edge:' + index, source: edge.source, target: edge.target,
-          color: color[edge.type] || '#7c88a5', type: edge.type } })
-      }
+    view.edges.forEach((edge, index) => {
+      const style = relationship(edge.type)
+      result.push({ data: { id: '$edge:' + index, source: edge.source, target: edge.target,
+        color: style[tone], line: style.line, relationship: style.label } })
     })
     return result
-  }, [nodes, active, visibleEdges, direct, transitive, byId])
-  const layoutElements = useRef(elements)
+  }, [view, direct, transitive, byId, tone])
   const lut = useRef(byId)
   lut.current = byId
 
   useEffect(() => {
     if (!container.current) return
     const instance = cytoscape({
-      container: container.current, elements: layoutElements.current, minZoom: 0.15, maxZoom: 3,
+      container: container.current, minZoom: 0.15, maxZoom: 3,
       selectionType: 'single', wheelSensitivity: 0.22,
       style: [
         { selector: 'node', style: {
-          'background-color': '#7561e6', 'width': 22, 'height': 22,
-          label: 'data(label)', 'font-size': 10, color: light ? '#202947' : '#d7dff4',
+          'background-color': nodeKinds.FUNCTION[tone], width: 29, height: 29,
+          label: 'data(label)', 'font-size': 14, 'font-weight': 600, color: light ? '#17251e' : '#f0f6f1',
           'text-valign': 'bottom', 'text-margin-y': 5, 'text-max-width': '120px', 'text-wrap': 'ellipsis',
-          'border-width': 1, 'border-color': '#a591fa',
+          'text-background-color': light ? '#e3ebd7' : '#25392e', 'text-background-opacity': 1, 'text-background-padding': '2px',
+          'border-width': 1, 'border-color': light ? '#20362a' : '#d4e2da',
         } },
-        { selector: 'node[type="MODULE"]', style: { 'background-color': '#288ba2', 'border-color': '#5cd8e0', shape: 'round-rectangle' } },
-        { selector: 'node[type="CLASS"]', style: { shape: 'hexagon', 'background-color': '#4161bb' } },
+        ...Object.entries(nodeKinds).map(([type, appearance]) => ({
+          selector: `node[type="${type}"]`, style: { shape: appearance.shape, 'background-color': appearance[tone] },
+        })),
         { selector: 'node[coverage="RUNTIME_CONFIRMED"]', style: { 'border-color': '#55e0aa', 'border-width': 3 } },
         { selector: 'node[coverage="STATIC_ONLY_UNCOVERED"]', style: { 'border-color': '#8894a8', 'border-style': 'dashed' } },
         { selector: 'node[impact="direct"]', style: { 'background-color': '#ed627a', 'border-color': '#ffc1c9' } },
         { selector: 'node[impact="transitive"]', style: { 'background-color': '#dda151', 'border-color': '#ffd9a6' } },
         { selector: 'edge', style: {
-          width: 1.1, 'line-color': 'data(color)', 'target-arrow-color': 'data(color)', 'target-arrow-shape': 'triangle',
-          'curve-style': 'bezier', opacity: 0.62,
+          width: 2, 'line-color': 'data(color)', 'target-arrow-color': 'data(color)', 'target-arrow-shape': 'triangle',
+          'arrow-scale': 1.2, 'curve-style': 'bezier', opacity: .9,
         } },
-        { selector: '.muted-graph', style: { opacity: 0.24 } },
-        { selector: '.focused-node', style: { 'border-color': '#56dcec', 'border-width': 3, 'font-weight': 700 } },
+        { selector: 'edge[line="dashed"]', style: { 'line-style': 'dashed', 'line-dash-pattern': [7, 4] } },
+        { selector: 'edge[line="dotted"]', style: { 'line-style': 'dotted' } },
+        { selector: 'edge:selected', style: { width: 3, label: 'data(relationship)', 'font-size': 12,
+          color: light ? '#17251e' : '#f0f6f1', 'text-background-color': light ? '#e3ebd7' : '#25392e',
+          'text-background-opacity': 1, 'text-background-padding': '3px', 'z-index': 5 } },
+        { selector: '.graph-muted', style: { opacity: .16 } },
+        { selector: '.focused-node', style: { 'border-color': light ? '#1e4f3e' : '#c6ebd3', 'border-width': 3, 'font-weight': 700 } },
       ],
-      layout: { name: layoutElements.current.length > 220 ? 'grid' : 'cose', animate: false, padding: 30 },
+      layout: { name: 'preset' },
     })
     instance.on('tap', 'node', event => {
       const id = event.target.id()
@@ -106,36 +125,45 @@ export default function GraphCanvas({ nodes, edges, onNode, direct = noImpact, t
       const node = lut.current.get(id)
       if (node) callback.current?.(node)
     })
+    instance.on('mouseover', 'node', event => {
+      instance.elements().difference(event.target.closedNeighborhood()).addClass('graph-muted')
+    })
+    instance.on('mouseout', 'node', () => instance.elements().removeClass('graph-muted'))
     graph.current = instance
-    const watcher = new ResizeObserver(() => instance.resize())
-    watcher.observe(container.current)
+    const stage = container.current
+    let width = stage.clientWidth
+    let height = stage.clientHeight
+    const watcher = new ResizeObserver(() => {
+      const nextWidth = stage.clientWidth
+      const nextHeight = stage.clientHeight
+      if (!nextWidth || !nextHeight || (nextWidth === width && nextHeight === height)) return
+      instance.resize()
+      instance.panBy({ x: (nextWidth - width) / 2, y: (nextHeight - height) / 2 })
+      width = nextWidth
+      height = nextHeight
+    })
+    watcher.observe(stage)
     return () => { watcher.disconnect(); instance.destroy(); graph.current = undefined }
-  }, [light])
+  }, [light, tone])
 
   useEffect(() => {
     const instance = graph.current
     if (!instance) return
-    const previous = new Map(instance.nodes().map(node => [node.id(), node.position()]))
     instance.batch(() => {
       instance.elements().remove()
       instance.add(elements)
-      for (const node of instance.nodes()) {
-        const position = previous.get(node.id())
-        if (position) node.position(position)
-      }
     })
-    if (previous.size !== instance.nodes().length || instance.nodes().toArray().some(node => !previous.has(node.id()))) {
-      instance.layout({ name: instance.nodes().length > 120 ? 'grid' : 'cose',
-        animate: false, fit: true, padding: 34 }).run()
-    }
     const node = instance.getElementById(active)
-    if (node.empty()) return
-    node.addClass('focused-node')
-    if (direction !== 'all') {
-      const related = direction === 'upstream' ? node.predecessors() : node.successors()
-      instance.elements().difference(related.union(node)).addClass('muted-graph')
+    if (node.nonempty()) node.addClass('focused-node')
+    instance.layout(node.nonempty()
+      ? { name: 'concentric', concentric: item => 2 - Number(item.data('hop')), levelWidth: () => 1,
+          minNodeSpacing: 30, nodeDimensionsIncludeLabels: true, padding: 22 }
+      : { name: 'grid', avoidOverlap: true, nodeDimensionsIncludeLabels: true, padding: 22 }).run()
+    if (instance.zoom() > 1.1) {
+      instance.zoom(1.1)
+      instance.center()
     }
-  }, [elements, active, direction, light])
+  }, [elements, active, light])
 
   function toggle(kind: string, selected: boolean) {
     setExcluded(previous => {
@@ -163,17 +191,32 @@ export default function GraphCanvas({ nodes, edges, onNode, direct = noImpact, t
     <div className="graph-filter">
       <GitFork size={15} />
       <select aria-label="Dependency direction" value={direction} onChange={event => setDirection(event.target.value as typeof direction)}>
-        <option value="all">All directions</option><option value="upstream">Upstream</option><option value="downstream">Downstream</option>
+        <option value="all">Both directions</option><option value="upstream">Incoming only</option><option value="downstream">Outgoing only</option>
       </select>
+      {selectedNode && <select aria-label="Connection depth" value={depth} onChange={event => setDepth(Number(event.target.value))}>
+        <option value={1}>Direct only</option><option value={2}>Up to 2 hops</option>
+      </select>}
+      {selectedNode && <Button variant="ghost" onClick={() => setActive('')}>Reset focus</Button>}
       <details><summary>Relationships</summary><div className="filter-menu">{kindList.map(kind => (
         <label key={kind}><input type="checkbox" checked={included.has(kind) || (initialKinds.has(kind) && !excluded.has(kind))}
-          onChange={event => toggle(kind, event.target.checked)} />{kind}</label>
+          onChange={event => toggle(kind, event.target.checked)} />{relationship(kind).label}</label>
       ))}</div></details>
     </div>
+    <div className="graph-key" aria-label="Graph legend">
+      {drawnKinds.map(kind => {
+        const style = nodeKind(kind)
+        return <span key={kind}><i className="graph-key-node" data-shape={style?.shape}
+          style={{ backgroundColor: style?.[tone] ?? nodeKinds.FUNCTION[tone] }} aria-hidden="true" />{style?.label ?? kind.toLowerCase()}</span>
+      })}
+      {drawnRelationships.map(kind => {
+        const style = relationship(kind)
+        return <span key={kind}><i className="graph-key-edge" style={{ color: style[tone], borderTopStyle: style.line }} aria-hidden="true" />{style.label}</span>
+      })}
+    </div>
     <div className="graph-stage" ref={container} aria-label="Interactive dependency graph" />
-    <div className="graph-footer"><span>{elements.filter(element => !element.data.source).length} visible nodes</span>
+    <div className="graph-footer"><span>{view.label} · {view.ids.length} nodes · {view.edges.length} links shown</span>
       {coverageLabel && <span className={'pill ' + (selectedNode?.runtime_status === 'RUNTIME_CONFIRMED' ? 'healthy' : '')}>
         {coverageLabel}</span>}
-      {nodes.length > limit && <span>Search to focus additional nodes</span>}</div>
+      {!selectedNode && <span>Pick a node to focus</span>}</div>
   </div>
 }

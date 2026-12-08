@@ -5,8 +5,8 @@ import { Button, Card, Note } from '../components/ui/primitives'
 import { api, errorText, json } from '../lib/api'
 import type { Comparison, Drift, Edge, Location, Node, Refs, Repository, Rule } from '../lib/types'
 
-export default function TimeMachine({ repo, refs, openFile }: {
-  repo?: Repository; refs?: Refs; openFile: (location: Location, ref?: string) => void
+export default function TimeMachine({ repo, refs, openFile, theme }: {
+  repo?: Repository; refs?: Refs; openFile: (location: Location, ref?: string) => void; theme: string
 }) {
   const [base, setBase] = useState('')
   const [target, setTarget] = useState('')
@@ -80,7 +80,7 @@ export default function TimeMachine({ repo, refs, openFile }: {
           {refInput('Base revision', baseRef, setBase)}
           <Button variant="secondary" title="Swap base and target" aria-label="Swap revisions" onClick={() => { setBase(targetRef); setTarget(baseRef) }}><ArrowLeftRight size={17} /></Button>
           {refInput('Target revision', targetRef, setTarget)}
-          <Button type="submit" disabled={!repo || busy}>{busy ? 'Comparing…' : 'Compare'}</Button>
+          <Button type="submit" disabled={!repo || busy} aria-busy={busy}>{busy ? 'Comparing…' : 'Compare'}</Button>
         </div>
       </Card>
       <Card className="data-card separated">
@@ -127,7 +127,7 @@ export default function TimeMachine({ repo, refs, openFile }: {
         <Card className="data-card dependency-card"><div className="card-heading"><div><h2>Dependency evolution</h2>
           <p>{comparison.dependency_deltas.added.length} added · {comparison.dependency_deltas.removed.length} removed</p></div></div>
           {diagram.edges.length ? <GraphCanvas nodes={diagram.nodes} edges={diagram.edges}
-            light={!document.documentElement.classList.contains('dark')}
+            light={theme === 'light'}
             onNode={node => { if (node.file_path) openFile(node, diagram.added.has(node.id) ? comparison.target_sha : comparison.base_sha) }} />
             : <Note>No dependency changes.</Note>}
         </Card>

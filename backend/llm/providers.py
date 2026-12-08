@@ -61,6 +61,7 @@ class GeminiLLMProvider(BaseLLMProvider):
 
 class OpenAILLMProvider(BaseLLMProvider):
     provider_name = "openai"
+    display_name = "OpenAI"
 
     def __init__(
         self,
@@ -89,7 +90,7 @@ class OpenAILLMProvider(BaseLLMProvider):
                 text = response.choices[0].message.content if response.choices else None
                 return GeneratedAnswer(text or "", getattr(response.usage, "total_tokens", None))
         except Exception as exc:
-            raise LLMProviderError("OpenAI evaluation request failed") from exc
+            raise LLMProviderError(f"{self.display_name} evaluation request failed") from exc
 
     async def stream_chat(
         self,
@@ -122,9 +123,25 @@ class OpenAILLMProvider(BaseLLMProvider):
         except LLMConfigurationError:
             raise
         except Exception as exc:
-            raise LLMProviderError(f"OpenAI streaming failed: {exc}") from exc
+            status = getattr(exc, "status_code", None)
+            message = f"{self.display_name} streaming failed"
+            if status == 429:
+                message += " (HTTP 429 rate limit). Wait briefly before retrying."
+            elif status:
+                message += f" (HTTP {status})"
+            raise LLMProviderError(message) from exc
         finally:
             await client.close()
+
+
+class GroqLLMProvider(OpenAILLMProvider):
+    provider_name = "groq"
+    display_name = "Groq"
+
+    def __init__(self, api_key: str | None, default_model: str = "openai/gpt-oss-120b") -> None:
+        if not api_key or not api_key.strip():
+            raise LLMConfigurationError("GROQ_API_KEY is required for the groq LLM provider")
+        super().__init__(api_key, default_model, base_url="https://api.groq.com/openai/v1")
 
 
 class OllamaLLMProvider(BaseLLMProvider):

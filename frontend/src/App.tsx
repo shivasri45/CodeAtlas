@@ -1,11 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Activity, Braces, ChevronDown, CircleHelp, FolderGit2, GitBranch, GitCommitHorizontal, History,
-  LayoutGrid, Moon, Network, PanelLeftClose, PanelLeftOpen, Search, Sun, Triangle, Workflow,
+  Braces, ChevronDown, CircleHelp, FolderGit2, GitBranch, GitCommitHorizontal, History,
+  FlaskConical, LayoutGrid, Moon, Network, Search, Sun,
 } from 'lucide-react'
 import { api, errorText, url } from './lib/api'
 import type { Impact, Location, Refs, Repository, Workspace } from './lib/types'
-import { Button, Note } from './components/ui/primitives'
+import { Button, LoadingStatus, Note } from './components/ui/primitives'
 import Overview from './views/Overview'
 
 const Intelligence = lazy(() => import('./views/Intelligence'))
@@ -16,14 +16,16 @@ const navigation = [
   { id: 'overview', name: 'Overview', icon: LayoutGrid },
   { id: 'intelligence', name: 'Intelligence', icon: Network },
   { id: 'history', name: 'Time Machine', icon: History },
-  { id: 'lab', name: 'Developer Lab', icon: Workflow },
+  { id: 'lab', name: 'Developer Lab', icon: FlaskConical },
 ] as const
 type View = typeof navigation[number]['id']
 
 export default function App() {
   const [view, setView] = useState<View>('overview')
-  const [collapsed, setCollapsed] = useState(false)
-  const [theme, setTheme] = useState(() => localStorage.getItem('codeatlas-theme') === 'light' ? 'light' : 'dark')
+  const [theme, setTheme] = useState(() => {
+    const saved = localStorage.getItem('codeatlas-theme')
+    return saved === 'light' || saved === 'dark' ? saved : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  })
   const [repositories, setRepositories] = useState<Repository[]>([])
   const [repositoryId, setRepositoryId] = useState('')
   const [branch, setBranch] = useState('HEAD')
@@ -32,11 +34,13 @@ export default function App() {
   const [workspace, setWorkspace] = useState<Workspace>()
   const [reloadKey, setReloadKey] = useState(0)
   const [error, setError] = useState('')
-  const [online, setOnline] = useState(false)
+  const [online, setOnline] = useState<boolean>()
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const [location, setLocation] = useState<Location>()
+  const [sourceJump, setSourceJump] = useState(false)
   const [impact, setImpact] = useState<Impact>()
+  const finishSourceJump = useCallback(() => setSourceJump(false), [])
   const search = useRef<HTMLInputElement>(null)
   const repo = repositories.find(item => item.id === repositoryId)
   const repositoryPath = '/api/repositories/' + repositoryId
@@ -99,6 +103,7 @@ export default function App() {
     setWorkspace(undefined)
     setImpact(undefined)
     setLocation(undefined)
+    setSourceJump(false)
     setError('')
   }
 
@@ -108,6 +113,18 @@ export default function App() {
     setWorkspace(undefined)
     setImpact(undefined)
     setLocation(undefined)
+    setSourceJump(false)
+  }
+
+  function navigate(next: View) {
+    if (view !== next) window.scrollTo(0, 0)
+    setSourceJump(false)
+    setView(next)
+  }
+
+  function selectSource(next: Location) {
+    setLocation(next)
+    setSourceJump(true)
   }
 
   function openFile(next: Location, sha?: string) {
@@ -116,7 +133,7 @@ export default function App() {
       setWorkspace(undefined)
       setImpact(undefined)
     }
-    setLocation(next)
+    selectSource(next)
     setSearchOpen(false)
     setQuery('')
     setView('intelligence')
@@ -126,43 +143,35 @@ export default function App() {
     node.type !== 'FILE' && (node.id + ' ' + node.file_path).toLowerCase().includes(query.trim().toLowerCase()),
   ).slice(0, 12) ?? [] : []
   const commitOptions = refs?.commits ?? []
-  const heading = navigation.find(item => item.id === view)?.name
-
+  const loadingRevision = repo?.status === 'ready' && !workspace && !error
   return (
-    <div className={'layout' + (collapsed ? ' nav-collapsed' : '')}>
-      <aside className="sidebar" aria-label="Main navigation">
-        <div className="brand">
-          <div className="brand-icon"><Braces size={21} strokeWidth={2.6} /></div>
-          <div><strong>CodeAtlas</strong><span>Repository intelligence</span></div>
-        </div>
-        <div className="sidebar-section">
-          <span className="eyebrow nav-caption">WORKSPACE</span>
+    <div className="layout">
+      <a className="skip-link" href="#workspace">Skip to workspace</a>
+      <header className="app-header">
+        <div className="masthead">
+          <button className="brand" onClick={() => navigate('overview')} aria-label="CodeAtlas home">
+            <img className="brand-mark" src={import.meta.env.BASE_URL + 'codeatlas-logo.png'} width={36} height={36} alt="" />
+            <span>CodeAtlas</span>
+          </button>
+          <nav className="workspace-nav" aria-label="Main navigation">
           {navigation.map(({ id, name, icon: Icon }) => (
-            <button key={id} className={'nav-item' + (view === id ? ' active' : '')} title={name}
-              aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>
-              <Icon size={18} /><span>{name}</span>
+            <button key={id} data-view={id} className={'nav-item' + (view === id ? ' active' : '')} title={name} aria-label={name}
+              aria-current={view === id ? 'page' : undefined} onClick={() => navigate(id)}>
+              <Icon size={15} aria-hidden="true" /><span>{name}</span>
             </button>
           ))}
+          </nav>
+          <div className="header-tools">
+            <span className={'api-status' + (online === true ? ' online' : online === false ? ' offline' : '')} role="status">
+              <span aria-hidden="true" /><span className="api-message">{online === true ? 'API connected' : online === false ? 'API unavailable' : 'Connecting'}</span>
+            </span>
+            <a className="button button-ghost icon-button" href={(import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000') + '/docs'}
+              target="_blank" rel="noopener noreferrer" title="API documentation" aria-label="API documentation"><CircleHelp size={17} /></a>
+            <Button variant="ghost" className="icon-button" aria-label={'Enable ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'}
+              onClick={() => setTheme(value => value === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</Button>
+          </div>
         </div>
-        <div className="sidebar-section repository-nav">
-          <span className="eyebrow nav-caption">REPOSITORIES</span>
-          {repositories.length ? repositories.slice(0, 6).map(item => (
-            <button className={'nav-item repo-nav' + (item.id === repositoryId ? ' selected' : '')}
-              key={item.id} title={item.name} onClick={() => selectRepository(item.id)}>
-              <FolderGit2 size={17} /><span>{item.name}</span>
-            </button>
-          )) : <span className="sidebar-empty">No repositories imported</span>}
-        </div>
-        <div className="sidebar-footer">
-          <button className="nav-item" onClick={() => open((import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000') + '/docs', '_blank', 'noopener,noreferrer')}
-            title="API documentation"><CircleHelp size={17} /><span>API documentation</span></button>
-          <button className="nav-item" onClick={() => setCollapsed(value => !value)} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
-            {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}<span>Collapse sidebar</span>
-          </button>
-        </div>
-      </aside>
-      <div className="main-column">
-        <header className="topbar">
+        <div className="revision-bar"><div className="topbar">
           <div className="top-selectors">
             <label className="select-frame"><FolderGit2 size={16} /><select aria-label="Repository" value={repositoryId} onChange={event => selectRepository(event.target.value)}>
               <option value="" disabled>Select repository</option>
@@ -180,49 +189,46 @@ export default function App() {
               {commitOptions.map(item => <option value={item.sha} key={item.sha}>{item.sha.slice(0, 8)} · {item.message}</option>)}
             </select><ChevronDown size={13} /></label>
           </div>
-          <div className="top-actions">
-            <div className="global-search">
+            <div className="global-search" onBlur={event => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setSearchOpen(false)
+            }}>
               <Search size={16} />
               <input ref={search} aria-label="Search symbols" placeholder="Search symbols…" value={query}
-                onFocus={() => setSearchOpen(true)} onBlur={() => setSearchOpen(false)}
+                onFocus={() => setSearchOpen(true)}
                 onChange={event => setQuery(event.target.value)}
                 onKeyDown={event => { if (event.key === 'Enter' && results[0]) openFile(results[0]) }} />
               <kbd>Ctrl K</kbd>
               {searchOpen && query.trim() && <div className="search-results">
                 {results.length ? results.map(node => (
-                  <button key={node.id} onMouseDown={event => event.preventDefault()} onClick={() => openFile(node)}>
+                  <button key={node.id} onClick={() => openFile(node)}>
                     <Braces size={16} /><span><strong>{node.label}</strong><small>{node.file_path}:{node.start_line}</small></span>
                   </button>
                 )) : <Note>{workspace ? 'No matching symbols in this commit.' : 'Select an indexed repository to search.'}</Note>}
               </div>}
             </div>
-            <Button variant="ghost" className="icon-button" aria-label={'Enable ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'}
-              onClick={() => setTheme(value => value === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}</Button>
-          </div>
-        </header>
-        <main className={'main-content view-' + view}>
-          <div className="breadcrumb"><Triangle size={13} /><span>Workspace</span><span className="crumb-divider">/</span><strong>{heading}</strong>
-            <span className={'api-status' + (online ? ' online' : '')}><Activity size={14} />{online ? 'API connected' : 'API unavailable'}</span>
-          </div>
+        </div></div>
+      </header>
+        <main id="workspace" className={'main-content view-' + view}>
           {error && <Note error>{error} <button className="text-link" onClick={() => {
             setReloadKey(value => value + 1)
             void refresh()
           }}>Retry connection</button></Note>}
-          {view === 'overview' && <Overview repo={repo} workspace={workspace} repositoryPath={repositoryPath}
+          <Suspense fallback={<LoadingStatus>Loading workspace view…</LoadingStatus>}>
+          <div key={view} className="workspace-view">
+          {view === 'overview' && <Overview repo={repo} workspace={workspace} repositoryPath={repositoryPath} loadingRevision={loadingRevision}
             onImported={id => { void refresh().then(() => selectRepository(id)) }}
-            openFile={openFile} openWorkspace={() => setView('intelligence')} />}
-          <Suspense fallback={<Note>Loading workspace view…</Note>}>
+            openFile={openFile} openWorkspace={() => navigate('intelligence')} />}
           {view === 'intelligence' && <Intelligence key={repositoryId + ':' + (commit || branch)} workspace={workspace}
-            repo={repo} revision={commit || branch} repositoryPath={repositoryPath} location={location}
-            onLocation={setLocation} impact={impact} theme={theme} />}
-          {view === 'history' && <TimeMachine key={repositoryId} repo={repo} refs={refs} openFile={openFile} />}
+            repo={repo} revision={commit || branch} repositoryPath={repositoryPath} location={location} loadingRevision={loadingRevision}
+            onLocation={selectSource} sourceJump={sourceJump} finishSourceJump={finishSourceJump} impact={impact} theme={theme} />}
+          {view === 'history' && <TimeMachine key={repositoryId} repo={repo} refs={refs} openFile={openFile} theme={theme} />}
           {view === 'lab' && <Lab key={repositoryId + ':' + (commit || branch)} repo={repo}
             workspace={workspace} repositoryPath={repositoryPath} openFile={openFile}
-            onImpact={result => { setImpact(result); setView('intelligence') }}
+            onImpact={result => { setImpact(result); navigate('intelligence') }}
             onCoverage={() => setReloadKey(value => value + 1)} />}
+          </div>
           </Suspense>
         </main>
-      </div>
     </div>
   )
 }
