@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import Editor, { loader, type OnMount } from '@monaco-editor/react'
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api'
 import 'monaco-editor/esm/vs/basic-languages/python/python.contribution'
+import 'monaco-editor/esm/vs/basic-languages/javascript/javascript.contribution'
+import 'monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution'
 import 'monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution'
 import 'monaco-editor/esm/vs/basic-languages/xml/xml.contribution'
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker'
@@ -52,7 +54,13 @@ export default function SourceEditor({ location, repositoryPath, revision, theme
   if (!path) return <div className="pane-empty"><FileCode2 size={32} /><h3>Open a source file</h3><p>Choose a graph node, a file, or a citation.</p></div>
   if (error) return <Note error>{error}</Note>
   if (!content) return <LoadingStatus>Loading source…</LoadingStatus>
-  const language = /\.pyi?$/.test(path) ? 'python' : /\.(md|rst)$/.test(path) ? 'markdown' : /\.xml$/.test(path) ? 'xml' : 'plaintext'
+  const extension = path.split('.').at(-1)?.toLowerCase() ?? ''
+  const languages: Record<string, string> = {
+    py: 'python', pyi: 'python', js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
+    ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
+    md: 'markdown', rst: 'markdown', xml: 'xml',
+  }
+  const language = languages[extension] ?? 'plaintext'
   return <Editor height="100%" language={language} value={content.text} theme={theme === 'dark' ? 'vs-dark' : 'light'}
     onMount={mount} options={{
       readOnly: true, automaticLayout: true, minimap: { enabled: false }, fontSize: 13,

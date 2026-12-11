@@ -1,4 +1,9 @@
 from pathlib import Path
+import asyncio
+import json
+from threading import Event
+from unittest.mock import AsyncMock
+import httpx
 import pytest
 from sqlalchemy import select
 
@@ -6,7 +11,9 @@ from backend.api.search import get_hybrid_search_service
 from backend.core.config import Settings
 from backend.impact.simulator import build_nx_graph_from_rows
 from backend.ingestion.service import IngestionService
+from backend.ingestion.snapshot import SnapshotSource
 from backend.models.repository import CodeEdge, CodeSymbol
+from backend.retrieval.embedder import EmbeddingUnavailableError, create_embedder
 from backend.retrieval import (
     GraphRagContextBuilder,
     HybridSearchService,
@@ -15,6 +22,59 @@ from backend.retrieval import (
     count_tokens,
     sanitize_untrusted_content,
 )
+
+
+@pytest.mark.asyncio
+async def test_chat_can_search_while_embeddings_build(demo_repository, db_session, tmp_path, offline_embedder, monkeypatch):
+    gate = Event()
+    encode = offline_embedder.encode_documents
+
+    def wait_for_gate(texts):
+        assert gate.wait(10)
+        return encode(texts)
+
+    monkeypatch.setattr(offline_embedder, "encode_documents", wait_for_gate)
+    service = HybridSearchService(Settings(indexes_storage_dir=tmp_path / "indexes"), offline_embedder)
+    sha = await service.resolve_commit_sha(db_session, demo_repository.id)
+    assert sha
+    try:
+        cold = await service.get_or_build_index(db_session, demo_repository.id, sha, allow_lexical=True)
+        assert cold.faiss_index is None
+        assert cold.search_for_chat("calculate_discount", 1)[0].chunk.name == "calculate_discount"
+        assert await service.get_or_build_index(db_session, demo_repository.id, sha, allow_lexical=True) is cold
+    finally:
+        gate.set()
+    warm = await asyncio.wait_for(service.get_or_build_index(db_session, demo_repository.id, sha), 10)
+    assert warm.faiss_index is not None
+    unused_session = AsyncMock()
+    assert await service.resolve_commit_sha(unused_session, demo_repository.id, sha.upper()) == sha
+    unused_session.execute.assert_not_called()
+
+
+def test_voyage_embedding_routes_queries_and_documents(monkeypatch) -> None:
+    client = httpx.Client
+    calls = []
+
+    def respond(request):
+        assert request.url == httpx.URL("https://api.voyageai.com/v1/embeddings")
+        assert request.headers["authorization"] == "Bearer test-key"
+        body = json.loads(request.content)
+        assert body["model"] == "voyage-code-4"
+        assert body["output_dimension"] == 1024
+        calls.append(body["input_type"])
+        return httpx.Response(200, json={"data": [
+            {"index": i, "embedding": [i + 1] * 1024}
+            for i in reversed(range(len(body["input"])))
+        ]})
+
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: client(transport=httpx.MockTransport(respond), **kwargs))
+    settings = Settings(embedding_model="voyage-code-4", voyage_api_key="test-key", voyage_limited_quota=False)
+    embedder = create_embedder(settings)
+    assert embedder.encode_documents(["c" * 24000] * 5)[:, 0].tolist() == [1, 2, 3, 4, 1]
+    assert embedder.encode_queries(["question"]).shape == (1, 1024)
+    assert calls == ["document", "document", "query"]
+    with pytest.raises(EmbeddingUnavailableError, match="VOYAGE_API_KEY"):
+        create_embedder(Settings(embedding_model="voyage-code-4", voyage_api_key="")).encode_queries(["question"])
 
 
 @pytest.mark.asyncio
@@ -60,6 +120,10 @@ async def test_symbol_chunking_faiss_bm25_rrf_and_persistence(db_session, tmp_pa
     assert fn_only_hits
     assert all(h.chunk.symbol_type == "CLASS" for h in fn_only_hits)
     assert any(hit.chunk.symbol_id == "app.service.OrderService" for hit in fn_only_hits)
+    compared = loaded.search_for_chat("Compare `calculate_discount` and `OrderService.create_order`", 2)
+    assert [hit.chunk.symbol_id for hit in compared] == [
+        "app.pricing.calculate_discount", "app.service.OrderService.create_order",
+    ]
 
     cache_file = next(tmp_path.rglob("index-v*.zip"))
     cache_file.write_bytes(b"incomplete write")
@@ -112,6 +176,28 @@ async def test_graph_rag_context_expansion_token_budget_and_prompt_injection_def
     assert node_relations["app.pricing.calculate_discount"] == "SEED"
     assert "app.service.OrderService.create_order" in node_relations
     assert "tests.test_orders.test_discount_tiers" in node_relations
+
+    snapshot_ref = (demo_path, symbols[0].commit_sha, 1_048_576)
+    builder = GraphRagContextBuilder()
+    direct_snapshot = builder.build_context(
+        seed_hits, graph, chunks_by_symbol, source=SnapshotSource(*snapshot_ref),
+    )
+    cached_snapshot = builder.build_context(seed_hits, graph, chunks_by_symbol, snapshot_ref=snapshot_ref)
+    assert cached_snapshot == direct_snapshot
+    assert builder.build_context(seed_hits, graph, chunks_by_symbol, snapshot_ref=snapshot_ref) == direct_snapshot
+
+    # A decisive line late in a long definition must survive a small context budget.
+    from dataclasses import replace
+    original = seed_hits[0].chunk
+    lines = ["    pass"] * 220 + ["    return fallback_threshold"] + ["    pass"] * 15
+    large = replace(original, source_snippet="\n".join(lines), start_line=1, end_line=len(lines))
+    excerpt = GraphRagContextBuilder().build_context(
+        [replace(seed_hits[0], chunk=large)], graph, {large.symbol_id: large},
+        max_hops=0, max_context_tokens=300, query="Where is fallback_threshold returned?",
+    )
+    assert excerpt.total_tokens <= 300
+    assert "221:     return fallback_threshold" in excerpt.wrapped_context
+    assert excerpt.selected_nodes[0].start_line > 1
 
     service_hit = next(
         hit for hit in index.search("OrderService", top_k=len(chunks))

@@ -6,7 +6,8 @@ from backend.models.repository import CodeSymbol
 from backend.retrieval.context_builder import README_CANDIDATES
 from backend.schemas.chat import CitationStatus, ClaimVerification, VerifiedCitation
 
-CITATION_RE = re.compile(r"\[([^\[\]:\r\n]+):([0-9]{1,18})(?:-([0-9]{1,18}))?\]")
+CITATION_PATH = r"(?:[^\[\]【】:\r\n]|\[[^\[\]:\r\n]+\]|\[\[[^\[\]:\r\n]+\]\])+"
+CITATION_RE = re.compile(rf"\[({CITATION_PATH}):([0-9]{{1,18}})(?:-([0-9]{{1,18}}))?\]")
 BACKTICK_IDENT_RE = re.compile(r"`([A-Za-z_][A-Za-z0-9_.]*)`")
 INSUFFICIENT_PHRASE = "insufficient evidence in indexed repository"
 STATUS_SEVERITY_ORDER = {
@@ -75,6 +76,8 @@ class CitationVerifier:
         answer_lower = answer.lower()
         explicit_insufficient = INSUFFICIENT_PHRASE in answer_lower
 
+        # Some providers emit full-width citation delimiters even with the ASCII template.
+        answer = re.sub(rf"【({CITATION_PATH}:[0-9]{{1,18}}(?:-[0-9]{{1,18}})?)】", r"[\1]", answer)
         raw_segments = [seg.strip() for seg in re.split(r"(?:\r?\n)+", answer) if seg.strip()]
         for segment in raw_segments:
             cleaned_seg = segment.lstrip("-* ").strip()

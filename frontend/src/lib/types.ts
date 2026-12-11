@@ -11,6 +11,7 @@ export type Node = Location & {
   id: string; label: string; type: string; complexity?: number; runtime_status?: string | null
   coverage_status?: string | null
   is_test?: boolean; is_route?: boolean
+  route_path?: string | null; route_methods?: string[] | null
 }
 export type Edge = { source: string; target: string; type: string; resolution?: string }
 export type Health = {
@@ -25,6 +26,7 @@ export type Workspace = {
 }
 export type Citation = Location & { raw_citation: string; status: string; reason: string }
 export type Verification = {
+  answer?: string
   insufficient_evidence: boolean
   citations: Citation[]
   claims: { claim_text: string; status: string; reason: string; citations: Citation[] }[]

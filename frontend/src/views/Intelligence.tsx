@@ -1,19 +1,23 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Braces, CircleStop, FileCode2, Maximize2, MessageSquareText, Minimize2, Network, Send, ShieldCheck } from 'lucide-react'
 import GraphCanvas from '../components/GraphCanvas'
-import { Button, LoadingStatus, Note } from '../components/ui/primitives'
+import { Button, LoadingStatus, Note, Select } from '../components/ui/primitives'
 import { errorText, json, sse } from '../lib/api'
 import type { Impact, Location, Repository, Verification, Workspace } from '../lib/types'
 
 const SourceEditor = lazy(() => import('../components/SourceEditor'))
-type Turn = { question: string; answer: string; verification?: Verification; error?: string; finished: boolean; evidenceFound?: boolean }
+type Turn = { question: string; answer: string; verification?: Verification; error?: string; finished: boolean; evidenceFound?: boolean; reviewing?: boolean }
 
-const answerMarkup = /(\[[^\[\]:\r\n]+:\d+(?:-\d+)?\]|`[^`\n]+`|\*\*[^*\n]+\*\*)/g
+const citationPath = String.raw`(?:[^\[\]【】:\r\n]|\[[^\[\]:\r\n]+\]|\[\[[^\[\]:\r\n]+\]\])+`
+const citationContent = citationPath + String.raw`:\d{1,18}(?:-\d{1,18})?`
+const answerMarkup = new RegExp('(' + String.raw`\[` + citationContent + String.raw`\]|` + '`[^`\\n]+`|\\*\\*[^*\\n]+\\*\\*)', 'g')
+const alternateCitation = new RegExp('【(' + citationContent + ')】', 'g')
 
 function ChatAnswer({ turn, onLocation }: { turn: Turn; onLocation: (location: Location) => void }) {
   const citations = new Map(turn.verification?.citations.map(citation => [citation.raw_citation, citation]))
   const text = turn.answer.replace(/&(?:#x20|#32|nbsp);/gi, ' ')
-  const visible = turn.finished || turn.error ? text : text.replace(/\[[^\[\]\n]*$/, '')
+    .replace(alternateCitation, '[$1]')
+  const visible = turn.finished || turn.error ? text : text.replace(/[\[【][^\[\]【】\n]*$/, '')
   return <div className="rich-text chat-answer">{visible.split(answerMarkup).map((part, index) => {
     if (index % 2 === 0) return part
     if (part.startsWith('`')) return <code key={index}>{part.slice(1, -1)}</code>
@@ -110,14 +114,12 @@ export default function Intelligence({ workspace, repo, revision, repositoryPath
       }} />
   }
 
-  async function ask(event: React.FormEvent) {
-    event.preventDefault()
-    if (!question.trim() || !repo || !workspace || controller.current) return
-    const text = question.trim()
+  async function ask(text: string) {
+    if (!text || !repo || !workspace || controller.current) return
     const current = new AbortController()
     controller.current = current
     setPending(true)
-    setQuestion('')
+    setQuestion(draft => draft.trim() === text ? '' : draft)
     setTurns(previous => [...previous, { question: text, answer: '', finished: false }])
     const update = (change: (turn: Turn) => Turn) => setTurns(previous =>
       previous.map((turn, index) => index === previous.length - 1 ? change(turn) : turn),
@@ -125,6 +127,15 @@ export default function Intelligence({ workspace, repo, revision, repositoryPath
     let completed = false
     let buffered = ''
     let frame: number | undefined
+    let timedOut = false
+    let watchdog: ReturnType<typeof setTimeout> | undefined
+    function watchForProgress() {
+      clearTimeout(watchdog)
+      watchdog = setTimeout(() => {
+        timedOut = true
+        current.abort()
+      }, 60_000)
+    }
     function showText() {
       frame = undefined
       const text = buffered
@@ -132,21 +143,37 @@ export default function Intelligence({ workspace, repo, revision, repositoryPath
       if (text) update(turn => ({ ...turn, answer: turn.answer + text }))
     }
     try {
-      await sse('/api/chat', json({ repository_id: repo.id, commit_sha: workspace.commit_sha, query: text }, current.signal),
+      watchForProgress()
+      await sse('/api/chat', json({
+        repository_id: repo.id, commit_sha: workspace.commit_sha, query: text,
+        previous_questions: turns.filter(turn => turn.finished).slice(-2).map(turn => turn.question),
+      }, current.signal),
         (event, data) => {
+          watchForProgress()
           if (event === 'context') update(turn => ({ ...turn, evidenceFound: true }))
+          if (event === 'review') update(turn => ({ ...turn, reviewing: true }))
           if (event === 'token') {
             buffered += (data as { token: string }).token
             frame ??= requestAnimationFrame(showText)
           }
-          if (event === 'citations') update(turn => ({ ...turn, verification: data as Verification }))
+          if (event === 'citations') {
+            if (frame !== undefined) cancelAnimationFrame(frame)
+            showText()
+            const verification = data as Verification
+            update(turn => ({ ...turn, answer: verification.answer ?? turn.answer, verification, reviewing: false }))
+          }
           if (event === 'error') throw new Error((data as { detail: string }).detail)
           if (event === 'done') { completed = true; update(turn => ({ ...turn, finished: true })) }
         })
       if (!completed && !current.signal.aborted) update(turn => ({ ...turn, error: 'The response stream ended before verification.' }))
     } catch (cause) {
-      update(turn => ({ ...turn, error: current.signal.aborted ? 'Answer stopped.' : errorText(cause) }))
+      if (!completed) update(turn => ({
+        ...turn,
+        error: timedOut ? 'Evidence Chat stopped responding. Try again.'
+          : current.signal.aborted ? 'Answer stopped.' : errorText(cause),
+      }))
     } finally {
+      clearTimeout(watchdog)
       if (frame !== undefined) cancelAnimationFrame(frame)
       showText()
       controller.current = undefined
@@ -178,12 +205,28 @@ export default function Intelligence({ workspace, repo, revision, repositoryPath
       {sash(0)}
       <section className="surface pane" ref={sourcePane} aria-labelledby="source-heading">
         <header className="pane-header"><FileCode2 size={17} /><h2 id="source-heading" ref={sourceHeading} tabIndex={-1}>Source</h2>
-          {files.length > 0 && <select aria-label="Open file" value={location?.file_path || ''}
-            onChange={event => { if (event.target.value) onLocation({ file_path: event.target.value, start_line: 1, end_line: 1 }) }}>
-            <option value="">Choose file</option>
-            {location && !files.includes(location.file_path) && <option value={location.file_path}>{location.file_path}</option>}
-            {files.map(file => <option value={file} key={file}>{file}</option>)}
-          </select>}
+          {files.length > 0 && (
+            <Select
+              size="sm"
+              ariaLabel="Open file"
+              className="pane-file-select"
+              monospace
+              searchable={files.length > 6}
+              searchPlaceholder="Filter files…"
+              minMenuWidth={260}
+              placeholder="Choose file"
+              value={location?.file_path || ''}
+              onChange={filePath => {
+                if (filePath) onLocation({ file_path: filePath, start_line: 1, end_line: 1 })
+              }}
+              options={[
+                ...(location && !files.includes(location.file_path)
+                  ? [{ value: location.file_path, label: location.file_path }]
+                  : []),
+                ...files.map(file => ({ value: file, label: file })),
+              ]}
+            />
+          )}
         </header>
         <div className="editor-pane"><Suspense fallback={<LoadingStatus>Loading code editor…</LoadingStatus>}>
           <SourceEditor location={location} repositoryPath={repositoryPath} revision={workspace?.commit_sha || revision} theme={theme} />
@@ -202,12 +245,18 @@ export default function Intelligence({ workspace, repo, revision, repositoryPath
               : <ChatAnswer turn={turn} onLocation={onLocation} />}
             {turn.finished && <span className="sr-only" role="status">Answer complete</span>}
             {turn.error && <Note error>{turn.error}</Note>}
+            {turn.reviewing && !turn.error && <LoadingStatus>Checking claims against sources…</LoadingStatus>}
+            {turn.error && !pending && index === turns.length - 1 &&
+              <Button variant="secondary" onClick={() => void ask(turn.question)}>Retry answer</Button>}
             {!turn.verification?.insufficient_evidence && turn.verification?.claims.some(
               claim => claim.status === 'INSUFFICIENT_EVIDENCE' && !claim.citations.length,
             ) && <small className="unverified-note">Some details have no source citation.</small>}
           </article>)}
         </div>
-        <form className="chat-compose" onSubmit={event => void ask(event)}>
+        <form className="chat-compose" onSubmit={event => {
+          event.preventDefault()
+          void ask(question.trim())
+        }}>
           <textarea maxLength={4000} rows={2} value={question} onChange={event => setQuestion(event.target.value)}
             placeholder="Ask a question about this commit…" aria-label="Question"
             onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} />

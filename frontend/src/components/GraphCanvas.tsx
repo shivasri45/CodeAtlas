@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import cytoscape, { type Core, type ElementDefinition } from 'cytoscape'
-import { Focus, GitFork, Search } from 'lucide-react'
+import { ChevronDown, Focus, GitFork, Search } from 'lucide-react'
 import type { Edge, Node } from '../lib/types'
 import { graphView, type Direction } from '../lib/graphView'
-import { Button, Note } from './ui/primitives'
+import { Button, Note, Select } from './ui/primitives'
 
 type Line = 'solid' | 'dashed' | 'dotted'
 const relationships: Record<string, { label: string; light: string; dark: string; line: Line }> = {
   CALLS: { label: 'Calls', light: '#187452', dark: '#77d6ac', line: 'solid' },
+  RENDERS: { label: 'Renders', light: '#67468f', dark: '#d8b7ff', line: 'solid' },
   IMPORTS: { label: 'Imports', light: '#225f9e', dark: '#91bdff', line: 'dashed' },
   INHERITS: { label: 'Inherits', light: '#975716', dark: '#ffbd77', line: 'dotted' },
   TESTS: { label: 'Tests', light: '#206674', dark: '#99dce6', line: 'dotted' },
@@ -30,7 +32,10 @@ function relationship(kind: string) {
 function nodeKind(kind: string) {
   return nodeKinds[kind as keyof typeof nodeKinds]
 }
-const initialKinds = new Set(['CALLS', 'IMPORTS', 'INHERITS', 'TESTS', 'ADDED', 'REMOVED'])
+function nodeLabel(node: Node) {
+  return node.route_path ? [...(node.route_methods ?? []), node.route_path].join(' ') : node.label
+}
+const initialKinds = new Set(['CALLS', 'IMPORTS', 'INHERITS', 'TESTS', 'RENDERS', 'ADDED', 'REMOVED'])
 const noImpact: string[] = []
 
 export default function GraphCanvas({ nodes, edges, onNode, direct = noImpact, transitive = noImpact, light = false }: {
@@ -47,6 +52,10 @@ export default function GraphCanvas({ nodes, edges, onNode, direct = noImpact, t
   const [depth, setDepth] = useState(1)
   const [excluded, setExcluded] = useState<Set<string>>(new Set())
   const [included, setIncluded] = useState<Set<string>>(new Set())
+  const [relOpen, setRelOpen] = useState(false)
+  const [relCoords, setRelCoords] = useState<{ top: number; left: number }>({ top: 0, left: 0 })
+  const relTriggerRef = useRef<HTMLButtonElement>(null)
+  const relMenuRef = useRef<HTMLDivElement>(null)
   const kindList = useMemo(() => [...new Set(edges.map(edge => edge.type))].sort(), [edges])
   const visibleEdges = useMemo(() => edges.filter(edge =>
     included.has(edge.type) || (initialKinds.has(edge.type) && !excluded.has(edge.type)),
@@ -56,7 +65,7 @@ export default function GraphCanvas({ nodes, edges, onNode, direct = noImpact, t
   const coverageLabel = selectedNode?.coverage_status === 'UNMEASURED' ? 'coverage unmeasured'
     : selectedNode?.runtime_status?.replaceAll('_', ' ').toLowerCase()
   const matching = query.trim() ? nodes.filter(node =>
-    node.type !== 'FILE' && (node.id + ' ' + node.label).toLowerCase().includes(query.trim().toLowerCase()),
+    node.type !== 'FILE' && [node.id, node.label, node.route_path].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
   ).slice(0, 20) : []
 
   const view = useMemo(() => graphView(nodes, visibleEdges, active, direction, [...direct, ...transitive], depth),
@@ -70,7 +79,8 @@ export default function GraphCanvas({ nodes, edges, onNode, direct = noImpact, t
     const result: ElementDefinition[] = view.ids.map(id => {
       const node = byId.get(id)!
       return { data: {
-        id, label: node.label, type: node.type, hop: view.distance.get(id) ?? 0,
+        id, label: nodeLabel(node),
+        type: node.type, hop: view.distance.get(id) ?? 0,
         coverage: node.coverage_status === 'UNMEASURED' ? '' : node.runtime_status || '',
         impact: directIds.has(id) ? 'direct' : transitiveIds.has(id) ? 'transitive' : 'none',
       } }
@@ -180,6 +190,45 @@ export default function GraphCanvas({ nodes, edges, onNode, direct = noImpact, t
     })
   }
 
+  function updateRelPosition() {
+    const trigger = relTriggerRef.current
+    if (!trigger) return
+    const rect = trigger.getBoundingClientRect()
+    const menuWidth = 175
+    const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8))
+    setRelCoords({ top: rect.bottom + 6, left })
+  }
+
+  useLayoutEffect(() => {
+    if (relOpen) updateRelPosition()
+  }, [relOpen])
+
+  useEffect(() => {
+    if (!relOpen) return
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as globalThis.Node | null
+      if (relTriggerRef.current?.contains(target) || relMenuRef.current?.contains(target)) return
+      setRelOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setRelOpen(false)
+        relTriggerRef.current?.focus()
+      }
+    }
+    const onViewportChange = () => updateRelPosition()
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onViewportChange)
+    window.addEventListener('scroll', onViewportChange, true)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onViewportChange)
+      window.removeEventListener('scroll', onViewportChange, true)
+    }
+  }, [relOpen])
+
   return <div className="graph-panel">
     <div className="graph-controls">
       <div className="graph-search"><Search size={15} /><input aria-label="Find graph node" value={query} placeholder="Find node…"
@@ -187,20 +236,67 @@ export default function GraphCanvas({ nodes, edges, onNode, direct = noImpact, t
       <Button variant="ghost" className="icon-button" title="Fit graph to pane" aria-label="Fit graph to pane" onClick={() => graph.current?.fit(undefined, 28)}><Focus size={17} /></Button>
     </div>
     {query.trim() && <div className="graph-matches">{matching.length ? matching.map(node => <button key={node.id}
-      onClick={() => { setActive(node.id); setQuery(''); onNode?.(node) }}>{node.id}</button>) : <Note>No matching nodes.</Note>}</div>}
+      onClick={() => { setActive(node.id); setQuery(''); onNode?.(node) }}>{node.route_path ? nodeLabel(node) : node.id}</button>) : <Note>No matching nodes.</Note>}</div>}
     <div className="graph-filter">
       <GitFork size={15} />
-      <select aria-label="Dependency direction" value={direction} onChange={event => setDirection(event.target.value as typeof direction)}>
-        <option value="all">Both directions</option><option value="upstream">Incoming only</option><option value="downstream">Outgoing only</option>
-      </select>
-      {selectedNode && <select aria-label="Connection depth" value={depth} onChange={event => setDepth(Number(event.target.value))}>
-        <option value={1}>Direct only</option><option value={2}>Up to 2 hops</option>
-      </select>}
+      <Select
+        size="sm"
+        ariaLabel="Dependency direction"
+        value={direction}
+        onChange={value => setDirection(value as Direction)}
+        minMenuWidth={155}
+        options={[
+          { value: 'all', label: 'Both directions' },
+          { value: 'upstream', label: 'Incoming only' },
+          { value: 'downstream', label: 'Outgoing only' },
+        ]}
+      />
+      {selectedNode && (
+        <Select
+          size="sm"
+          ariaLabel="Connection depth"
+          value={String(depth)}
+          onChange={value => setDepth(Number(value))}
+          minMenuWidth={145}
+          options={[
+            { value: '1', label: 'Direct only' },
+            { value: '2', label: 'Up to 2 hops' },
+          ]}
+        />
+      )}
       {selectedNode && <Button variant="ghost" onClick={() => setActive('')}>Reset focus</Button>}
-      <details><summary>Relationships</summary><div className="filter-menu">{kindList.map(kind => (
-        <label key={kind}><input type="checkbox" checked={included.has(kind) || (initialKinds.has(kind) && !excluded.has(kind))}
-          onChange={event => toggle(kind, event.target.checked)} />{relationship(kind).label}</label>
-      ))}</div></details>
+      <div className="filter-dropdown">
+        <button
+          ref={relTriggerRef}
+          type="button"
+          className="filter-dropdown-trigger"
+          aria-haspopup="true"
+          aria-expanded={relOpen}
+          onClick={() => setRelOpen(prev => !prev)}
+        >
+          <span>Relationships</span>
+          <ChevronDown size={13} aria-hidden="true" />
+        </button>
+        {relOpen && createPortal(
+          <div
+            ref={relMenuRef}
+            className="filter-menu"
+            style={{ top: relCoords.top, left: relCoords.left }}
+          >
+            {kindList.map(kind => (
+              <label key={kind}>
+                <input
+                  type="checkbox"
+                  checked={included.has(kind) || (initialKinds.has(kind) && !excluded.has(kind))}
+                  onChange={event => toggle(kind, event.target.checked)}
+                />
+                <span>{relationship(kind).label}</span>
+              </label>
+            ))}
+          </div>,
+          document.body,
+        )}
+      </div>
     </div>
     <div className="graph-key" aria-label="Graph legend">
       {drawnKinds.map(kind => {

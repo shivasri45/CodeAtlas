@@ -16,9 +16,12 @@ class Settings(BaseSettings):
     api_requests_per_minute: int = Field(default=240, ge=1)
     api_rate_limit_clients: int = Field(default=4096, ge=16)
     embedding_model: str = "BAAI/bge-base-en-v1.5"
+    voyage_api_key: str | None = None
+    voyage_limited_quota: bool = False
     llm_provider: Literal["groq", "gemini", "openai", "ollama"] = "groq"
     groq_api_key: str | None = None
     groq_model: str = "openai/gpt-oss-120b"
+    groq_chat_model: str | None = None
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-2.5-flash"
     openai_api_key: str | None = None

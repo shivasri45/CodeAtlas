@@ -17,6 +17,7 @@ from backend.ingestion.snapshot import SnapshotSource
 from backend.models.repository import FileBlobCache, Repository
 from backend.parsers.base import PARSE_CACHE_VERSION, ParsedFileResult
 from backend.parsers.python_parser import PythonTreeSitterParser, rebase_cached_python
+from backend.parsers.scip_typescript import SCRIPT_EXTENSIONS, index_scripts
 
 HEX_REF = re.compile(r"[0-9a-fA-F]{7,40}")
 GIT_READ_ERRORS = (BadName, BadObject, GitError, OSError, ValueError)
@@ -99,7 +100,7 @@ def _inventory(repo: Repo, sha: str, settings: Settings) -> dict[str, str]:
         path = encoded_path.decode("utf-8", errors="replace")
         parts = path.split("/")
         if (
-            PurePosixPath(path).suffix.lower() not in PythonTreeSitterParser.file_extensions
+            PurePosixPath(path).suffix.lower() not in {*PythonTreeSitterParser.file_extensions, *SCRIPT_EXTENSIONS}
             or "\\" in path or ":" in path or "\ufffd" in path
             or any(part in {"", ".", ".."} or is_ignored_dir(part) for part in parts)
             or is_secret_file(path)
@@ -108,7 +109,7 @@ def _inventory(repo: Repo, sha: str, settings: Settings) -> dict[str, str]:
         byte_count = int(size)
         total_size += byte_count
         if total_size > settings.max_repo_size_mb * 1024 * 1024 or len(files) >= settings.max_repo_files:
-            raise SecurityValidationError("Historical Python snapshot exceeds repository limits")
+                raise SecurityValidationError("Historical source snapshot exceeds repository limits")
         if byte_count <= settings.max_file_size_bytes:
             files[path] = blob_sha.decode("ascii")
     return files
@@ -139,6 +140,8 @@ def _build_snapshots(
         source = None
         files = {}
         for file_path, blob_sha in sorted(inventory.items()):
+            if Path(file_path).suffix.lower() in SCRIPT_EXTENSIONS:
+                continue
             statistics.file_versions += 1
             key = (file_path, blob_sha)
             if key in files_by_version:
@@ -171,9 +174,12 @@ def _build_snapshots(
                 })
             files_by_version[key] = parsed
             files[file_path] = parsed
+        scripts = tuple(sorted(file for file in inventory if Path(file).suffix.lower() in SCRIPT_EXTENSIONS))
+        script_files, links = index_scripts(path, sha, scripts, settings.max_file_size_bytes)
+        files.update((item.file_path, item) for item in script_files)
         # An implementation takes precedence over the same qualified name in a stub.
         build_order = sorted(files, key=lambda path: (not path.lower().endswith(".pyi"), path))
-        snapshots[sha] = Snapshot(sha, files, builder.build([files[path] for path in build_order]))
+        snapshots[sha] = Snapshot(sha, files, builder.build([files[path] for path in build_order], resolved_links=links))
     return snapshots, new_payloads, statistics
 
 

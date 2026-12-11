@@ -6,6 +6,7 @@ from backend.ingestion.snapshot import SnapshotSource
 from backend.models.repository import CodeEdge, CodeSymbol
 
 CHUNKABLE_SYMBOL_TYPES = frozenset({"CLASS", "FUNCTION", "METHOD"})
+SCRIPT_LANGUAGES = frozenset({"javascript", "typescript"})
 
 
 @dataclass(slots=True)
@@ -85,7 +86,7 @@ def build_symbol_chunks(
     callees_by_source: dict[str, list[str]] = defaultdict(list)
 
     for edge in edges:
-        if edge.edge_type == "CALLS":
+        if edge.edge_type in {"CALLS", "RENDERS"}:
             callees_by_source[edge.source_symbol_id].append(edge.target_symbol_id)
             callers_by_target[edge.target_symbol_id].append(edge.source_symbol_id)
 
@@ -94,7 +95,9 @@ def build_symbol_chunks(
 
     chunks: list[SymbolChunk] = []
     for sym in sorted(symbols, key=lambda s: (s.file_path, s.start_line, s.symbol_id)):
-        if sym.symbol_type not in CHUNKABLE_SYMBOL_TYPES:
+        if sym.symbol_type not in CHUNKABLE_SYMBOL_TYPES and not (
+            sym.symbol_type == "MODULE" and sym.language in SCRIPT_LANGUAGES
+        ):
             continue
         callers = sorted(set(callers_by_target.get(sym.symbol_id, [])))[:15]
         callees = sorted(set(callees_by_source.get(sym.symbol_id, [])))[:15]

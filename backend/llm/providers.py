@@ -102,10 +102,13 @@ class OpenAILLMProvider(BaseLLMProvider):
         from openai import AsyncOpenAI
 
         target_model = model or self.default_model
-        client = AsyncOpenAI(api_key=self.api_key, base_url=self.base_url)
+        client = AsyncOpenAI(api_key=self.api_key, base_url=self.base_url, max_retries=0)
         options = {}
         if self.provider_name == "groq" and target_model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
             options["extra_body"] = {"reasoning_effort": "low", "include_reasoning": False}
+        elif self.provider_name == "groq" and target_model == "qwen/qwen3.8-27b":
+            options["extra_body"] = {"reasoning_effort": "low", "reasoning_format": "hidden"}
+            options["max_completion_tokens"] = 1000
         try:
             stream = await client.chat.completions.create(
                 model=target_model,
@@ -130,7 +133,10 @@ class OpenAILLMProvider(BaseLLMProvider):
             status = getattr(exc, "status_code", None)
             message = f"{self.display_name} streaming failed"
             if status == 429:
-                message += " (HTTP 429 rate limit). Wait briefly before retrying."
+                response = getattr(exc, "response", None)
+                wait = response.headers.get("retry-after", "") if response is not None else ""
+                message += " (HTTP 429 rate limit)."
+                message += f" Try again in {wait} seconds." if wait.isdecimal() else " Wait briefly before retrying."
             elif status:
                 message += f" (HTTP {status})"
             raise LLMProviderError(message) from exc

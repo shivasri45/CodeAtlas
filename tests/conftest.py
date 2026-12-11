@@ -14,6 +14,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from backend.core.database import Base, get_db, get_session_factory
+from backend.api.chat import get_claim_reviewer
 from backend.ingestion.service import IngestionService
 from backend.main import create_app
 from backend.retrieval.embedder import BaseEmbedder
@@ -68,12 +69,16 @@ async def api_client(db_session_factory: async_sessionmaker[AsyncSession], monke
     monkeypatch.setattr(AppStatus, "should_exit_event", None)
     app = create_app()
 
+    async def approve_test_claims(llm, question, claims, topic):
+        return {claim["id"] for claim in claims}
+
     async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
         async with db_session_factory() as session:
             yield session
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_session_factory] = lambda: db_session_factory
+    app.dependency_overrides[get_claim_reviewer] = lambda: approve_test_claims
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:

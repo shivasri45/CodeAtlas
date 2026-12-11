@@ -137,6 +137,8 @@ async def workspace(
                 "runtime_status": statuses.get(symbol.symbol_id, {}).get("runtime_status"),
                 "coverage_status": statuses.get(symbol.symbol_id, {}).get("coverage_status"),
                 "is_test": symbol.is_test, "is_route": bool(symbol.route_metadata),
+                "route_path": symbol.route_metadata.get("path") if (symbol.route_metadata or {}).get("framework") == "nextjs" else None,
+                "route_methods": symbol.route_metadata.get("methods") if (symbol.route_metadata or {}).get("framework") == "nextjs" else None,
             }
             for symbol in graph_symbols.values()
         ]
@@ -156,7 +158,9 @@ async def workspace(
         source_tree = SnapshotSource(Path(repo.local_path), snapshot.sha, get_settings().max_file_size_bytes).tree
         suffix_languages = {
             ".py": "Python", ".pyi": "Python", ".ts": "TypeScript", ".tsx": "TypeScript",
-            ".js": "JavaScript", ".jsx": "JavaScript", ".html": "HTML", ".css": "CSS",
+            ".mts": "TypeScript", ".cts": "TypeScript",
+            ".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript",
+            ".html": "HTML", ".css": "CSS",
             ".c": "C", ".h": "C", ".cpp": "C++", ".rs": "Rust", ".go": "Go",
             ".md": "Markdown", ".rst": "Documentation",
         }

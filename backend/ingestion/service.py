@@ -26,6 +26,7 @@ from backend.models.repository import (
 )
 from backend.parsers import ParsedFileResult, create_default_registry
 from backend.parsers.base import PARSE_CACHE_VERSION
+from backend.parsers.scip_typescript import SCRIPT_EXTENSIONS, index_scripts
 
 
 class IngestionService:
@@ -228,7 +229,12 @@ class IngestionService:
             80,
             "Resolving symbols and constructing code knowledge graph",
         )
-        built = self.graph_builder.build(parsed_files, co_changes)
+        scripts = tuple(sorted(sf.rel_path for sf in scanned_files if sf.rel_path in blob_shas
+                               and Path(sf.rel_path).suffix.lower() in SCRIPT_EXTENSIONS))
+        script_files, links = await asyncio.to_thread(
+            index_scripts, repo_path, head_sha, scripts, self.settings.max_file_size_bytes,
+        )
+        built = self.graph_builder.build([*parsed_files, *script_files], co_changes, resolved_links=links)
 
         await session.execute(
             delete(CodeSymbol).where(

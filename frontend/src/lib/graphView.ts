@@ -41,7 +41,11 @@ export function graphView(nodes: Node[], edges: Edge[], active: string, directio
   const symbols = nodes.filter(node => node.type !== 'FILE')
   const modules = symbols.filter(node => node.type === 'MODULE')
   const overview = !impact.length && symbols.length > 18 && modules.length > 0
-  const candidates = overview ? modules : symbols
+  const routes = symbols.filter(node => node.route_path)
+  const componentIds = new Set(edges.filter(edge => edge.type === 'RENDERS').map(edge => edge.target))
+  const candidates = overview ? symbols.filter(node =>
+    node.type === 'MODULE' || node.route_path || componentIds.has(node.id),
+  ) : symbols
   const allowed = new Set(candidates.map(node => node.id))
   const moduleByFile = new Map(modules.map(node => [node.file_path, node.id]))
   const nodeById = new Map(nodes.map(node => [node.id, node]))
@@ -59,11 +63,12 @@ export function graphView(nodes: Node[], edges: Edge[], active: string, directio
     degree.set(source, (degree.get(source) ?? 0) + weight)
     degree.set(target, (degree.get(target) ?? 0) + weight)
   }
-  const selected = new Set([
+  const selected = new Set([...new Set([
     ...impact.filter(id => ids.has(id)),
+    ...routes.slice(0, 3).map(node => node.id),
     ...candidates.sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0) || a.id.localeCompare(b.id))
       .map(node => node.id),
-  ].slice(0, overview ? 8 : 12))
+  ])].slice(0, overview ? 8 : 12))
   const selectedEdges = (overview ? [...overviewEdges.values()] : validEdges)
     .filter(edge => selected.has(edge.source) && selected.has(edge.target))
   return {

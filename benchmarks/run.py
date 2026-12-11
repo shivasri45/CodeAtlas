@@ -12,7 +12,7 @@ from backend.evaluation.dataset import load_dataset, verify_evidence
 from backend.evaluation.results import create_record, save_record
 from backend.evaluation.runner import run_benchmark
 from backend.llm import create_llm_provider
-from backend.retrieval.embedder import SentenceTransformerEmbedder
+from backend.retrieval.embedder import create_embedder
 
 
 async def main() -> None:
@@ -39,7 +39,7 @@ async def main() -> None:
         return
 
     provider = create_llm_provider() if options.llm else None
-    embedder = SentenceTransformerEmbedder(get_settings().embedding_model)
+    embedder = create_embedder(get_settings())
     record = create_record("llm" if options.llm else "off", len(dataset.questions))
     try:
         async with AsyncSessionLocal() as db:

@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 LLMProviderName = Literal["groq", "gemini", "openai", "ollama"]
@@ -13,6 +13,7 @@ CitationStatus = Literal[
 class ChatRequest(BaseModel):
     repository_id: str
     query: str = Field(..., min_length=1, max_length=4000)
+    previous_questions: list[Annotated[str, Field(min_length=1, max_length=4000)]] = Field(default_factory=list, max_length=2)
     commit_sha: str | None = None
     provider: LLMProviderName | None = None
     model: str | None = None

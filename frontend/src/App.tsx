@@ -1,11 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Braces, ChevronDown, CircleHelp, FolderGit2, GitBranch, GitCommitHorizontal, History,
+  Braces, CircleHelp, FolderGit2, GitBranch, GitCommitHorizontal, History,
   FlaskConical, LayoutGrid, Moon, Network, Search, Sun,
 } from 'lucide-react'
 import { api, errorText, url } from './lib/api'
 import type { Impact, Location, Refs, Repository, Workspace } from './lib/types'
-import { Button, CompassLoader, LoadingStatus, Note } from './components/ui/primitives'
+import { Button, CompassLoader, LoadingStatus, Note, Select } from './components/ui/primitives'
 import HeaderCompass from './components/HeaderCompass'
 import Overview from './views/Overview'
 
@@ -175,21 +175,49 @@ export default function App() {
         </div>
         <div className="revision-bar"><div className="topbar">
           <div className="top-selectors">
-            <label className="select-frame"><FolderGit2 size={16} /><select aria-label="Repository" value={repositoryId} onChange={event => selectRepository(event.target.value)}>
-              <option value="" disabled>Select repository</option>
-              {repositories.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
-            </select><ChevronDown size={13} /></label>
-            <label className="select-frame"><GitBranch size={16} /><select aria-label="Branch" value={branch}
-              onChange={event => selectRevision(event.target.value, '')}>
-              <option value="HEAD">HEAD</option>
-              {refs?.branches.map(item => <option value={item.ref} key={item.ref}>{item.name}</option>)}
-            </select><ChevronDown size={13} /></label>
-            <label className="select-frame commit-select"><GitCommitHorizontal size={16} /><select aria-label="Commit" value={commit}
-              onChange={event => selectRevision(branch, event.target.value)}>
-              <option value="">{refs ? refs.head.slice(0, 8) + ' · branch tip' : 'Branch tip'}</option>
-              {commit && !commitOptions.some(item => item.sha === commit) && <option value={commit}>{commit.slice(0, 8)}</option>}
-              {commitOptions.map(item => <option value={item.sha} key={item.sha}>{item.sha.slice(0, 8)} · {item.message}</option>)}
-            </select><ChevronDown size={13} /></label>
+            <Select
+              ariaLabel="Repository"
+              value={repositoryId}
+              onChange={selectRepository}
+              placeholder="Select repository"
+              icon={<FolderGit2 size={16} />}
+              className="select-frame"
+              searchable={repositories.length > 6}
+              searchPlaceholder="Filter repositories…"
+              options={repositories.map(item => ({ value: item.id, label: item.name }))}
+            />
+            <Select
+              ariaLabel="Branch"
+              value={branch}
+              onChange={value => selectRevision(value, '')}
+              icon={<GitBranch size={16} />}
+              className="select-frame"
+              options={[
+                { value: 'HEAD', label: 'HEAD' },
+                ...(refs?.branches.map(item => ({ value: item.ref, label: item.name })) ?? []),
+              ]}
+            />
+            <Select
+              ariaLabel="Commit"
+              value={commit}
+              onChange={value => selectRevision(branch, value)}
+              icon={<GitCommitHorizontal size={16} />}
+              className="select-frame commit-select"
+              monospace
+              searchable={commitOptions.length > 6}
+              searchPlaceholder="Filter commits…"
+              minMenuWidth={280}
+              options={[
+                { value: '', label: refs ? refs.head.slice(0, 8) + ' · branch tip' : 'Branch tip' },
+                ...(commit && !commitOptions.some(item => item.sha === commit)
+                  ? [{ value: commit, label: commit.slice(0, 8) }]
+                  : []),
+                ...commitOptions.map(item => ({
+                  value: item.sha,
+                  label: item.sha.slice(0, 8) + ' · ' + item.message,
+                })),
+              ]}
+            />
           </div>
             <div className="global-search" onBlur={event => {
               if (!event.currentTarget.contains(event.relatedTarget)) setSearchOpen(false)

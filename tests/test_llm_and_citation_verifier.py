@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -7,7 +8,8 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from backend.api.chat import get_llm_provider_override
+from backend.api.chat import get_claim_reviewer, get_llm_provider_override
+from backend.llm.claim_review import approved_claims
 from backend.api.search import get_hybrid_search_service
 from backend.core.config import Settings
 from backend.ingestion.service import IngestionService
@@ -21,8 +23,21 @@ from backend.llm import (
     OpenAILLMProvider,
     create_llm_provider,
 )
+from backend.llm.answer_boundaries import correct_quoted_length_boundaries
 from backend.models.repository import CodeSymbol
 from backend.retrieval import HybridSearchService
+
+
+def test_quoted_strict_length_boundary_matches_final_answer() -> None:
+    condition = "len(compressed) < (len(payload) - 1)"
+    citation = "[serializer.py:12-15]"
+    mistaken = f"Keep it if it is at least 1 byte shorter: `{condition}` {citation}.\n"
+    expected = mistaken.replace("at least 1 byte", "at least 2 bytes")
+    assert correct_quoted_length_boundaries(mistaken, f"12: if {condition}:") == expected
+    assert correct_quoted_length_boundaries(expected, condition) == expected
+    assert correct_quoted_length_boundaries(mistaken, "") == mistaken
+    inclusive = mistaken.replace(" < ", " <= ")
+    assert correct_quoted_length_boundaries(inclusive, inclusive) == inclusive
 
 
 class FakeStreamingLLM(BaseLLMProvider):
@@ -41,6 +56,7 @@ class FakeStreamingLLM(BaseLLMProvider):
         temperature: float = 0.0,
     ) -> AsyncIterator[str]:
         self.user_prompt = user_prompt
+        self.model = model
         for idx, tok in enumerate(self._tokens):
             if self._fail_mid_stream and idx == 1:
                 raise LLMProviderError("simulated upstream disconnect")
@@ -198,6 +214,12 @@ async def test_citation_verifier_classifications(db_session) -> None:
     assert supported["has_hallucinations"] is False
     assert supported["status_counts"]["SOURCE_SUPPORTED"] == 1
     assert "app.pricing.calculate_discount" in supported["citations"][0].matched_symbol_ids
+    alternate = verifier.verify_response(
+        "The function computes a discount 【app/pricing.py:1-12】.", symbols, commit_sha,
+        evidence_spans=[("app/pricing.py", 1, 12)],
+    )
+    assert alternate["citations"][0].raw_citation == "[app/pricing.py:1-12]"
+    assert alternate["citations"][0].status == "SOURCE_SUPPORTED"
 
     # CONTRADICTED: nonexistent file & out-of-bounds line range & symbol mismatch
     contradicted = verifier.verify_response(
@@ -291,7 +313,7 @@ async def test_chat_endpoint_sse_streaming_verification_and_errors(
                 events.append((curr_event, json.loads(line.removeprefix("data:").strip())))
 
     event_names = [ev for ev, _ in events]
-    assert event_names == ["context", "token", "token", "citations", "done"]
+    assert event_names == ["context", "token", "token", "review", "citations", "done"]
 
     cit_payload = next(data for ev, data in events if ev == "citations")
     assert cit_payload["has_hallucinations"] is False
@@ -316,6 +338,42 @@ async def test_chat_endpoint_sse_streaming_verification_and_errors(
             elif line.startswith("data:"):
                 err_events.append((curr_event, json.loads(line.removeprefix("data:").strip())))
     assert any(ev == "error" for ev, _ in err_events)
+
+    class StalledReply(FakeStreamingLLM):
+        closed = False
+
+        async def stream_chat(self, **kwargs):
+            try:
+                yield "Partial answer"
+                await asyncio.Event().wait()
+            finally:
+                self.closed = True
+
+    stalled = StalledReply([])
+    app.dependency_overrides[get_llm_provider_override] = lambda: stalled
+    with monkeypatch.context() as patch:
+        patch.setattr("backend.api.chat.TOKEN_IDLE_TIMEOUT", 0.01)
+        stalled_response = await api_client.post(
+            "/api/chat", json={"repository_id": repo.id, "query": "What is the discount?"},
+        )
+    assert "Partial answer" in stalled_response.text
+    assert "The answer stopped arriving" in stalled_response.text
+    assert "event: done" not in stalled_response.text
+    assert stalled.closed
+
+    app.dependency_overrides[get_llm_provider_override] = lambda: FakeStreamingLLM([])
+    empty = await api_client.post("/api/chat", json={"repository_id": repo.id, "query": "What is the discount?"})
+    assert "The model returned an empty answer" in empty.text
+
+    async def stalled_index(*args, **kwargs):
+        await asyncio.Event().wait()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(search_svc, "get_or_build_index", stalled_index)
+        patch.setattr("backend.api.chat.EVIDENCE_TIMEOUT", 0.01)
+        timed_out = await api_client.post("/api/chat", json={"repository_id": repo.id, "query": "What is the discount?"})
+    assert timed_out.status_code == 504
+    assert "Finding code evidence took too long" in timed_out.text
 
     # Nonexistent repository returns 404
     missing_repo = await api_client.post(
@@ -342,8 +400,12 @@ async def test_chat_prioritizes_misspelled_class_definition(api_client, db_sessi
     author = Actor("CodeAtlas Tests", "tests@example.invalid")
     git_repo.index.commit("Add diagnostics", author=author, committer=author)
     repository = await IngestionService().ingest_local_repository(db_session, root)
-    service = HybridSearchService(Settings(indexes_storage_dir=tmp_path / "indexes"), offline_embedder)
+    service = HybridSearchService(
+        Settings(indexes_storage_dir=tmp_path / "indexes", groq_chat_model="qwen/qwen3.8-27b"),
+        offline_embedder,
+    )
     fake_llm = FakeStreamingLLM(["Diagnostics flags high readings [diagnostics.py:1-3]."])
+    fake_llm.provider_name = "groq"
     app = api_client._transport.app
     app.dependency_overrides[get_hybrid_search_service] = lambda: service
     app.dependency_overrides[get_llm_provider_override] = lambda: fake_llm
@@ -357,6 +419,14 @@ async def test_chat_prioritizes_misspelled_class_definition(api_client, db_sessi
     assert events[0]["context_nodes"][0]["file_path"] == "diagnostics.py"
     assert events[0]["context_nodes"][0]["start_line"] == 1
     assert events[-2]["citations"][0]["status"] == "SOURCE_SUPPORTED"
+    assert fake_llm.model == "qwen/qwen3.8-27b"
+    follow_up = await api_client.post("/api/chat", json={
+        "repository_id": repository.id, "query": "When does it flag a reading?",
+        "previous_questions": ["explain about diagonstics class in short"], "top_k": 1,
+    })
+    assert follow_up.status_code == 200
+    assert "diagonstics class" in fake_llm.user_prompt
+    assert "return max(readings) > 10" in fake_llm.user_prompt
 
 
 @pytest.mark.asyncio
@@ -389,7 +459,7 @@ async def test_search_and_chat_use_indexed_commit_evidence(api_client, db_sessio
     assert result["source_snippet"] == "def lookup():\n    return 'original value'"
 
     fake_llm = FakeStreamingLLM([
-        "`lookup` returns the original value [lookup.py:1-2].\n"
+        "`lookup` returns the original value, so it avoids a database request [lookup.py:1-2].\n"
         "The guide documents the return value [README.md:3-3].\n"
         "Lookup fetches from a database."
     ])
@@ -405,5 +475,29 @@ async def test_search_and_chat_use_indexed_commit_evidence(api_client, db_sessio
         if line.startswith("data: ") and '"status_counts"' in line
     )
     assert verification["status_counts"] == {
-        "SOURCE_SUPPORTED": 1, "INFERRED": 1, "CONTRADICTED": 0, "INSUFFICIENT_EVIDENCE": 1,
+        "SOURCE_SUPPORTED": 1, "INFERRED": 1, "CONTRADICTED": 0, "INSUFFICIENT_EVIDENCE": 0,
     }
+    assert "fetches from a database" not in verification["answer"]
+
+    async def review(llm, question, claims, topic):
+        assert question == "lookup"
+        assert len(claims) == 3
+        assert "return 'original value'" in claims[0]["citations"][0]["source"]
+        assert "Original guide" not in claims[0]["citations"][0]["source"]
+        assert claims[1]["group"] == claims[0]["group"]
+        return {claims[0]["id"], claims[1]["id"]}
+
+    app.dependency_overrides[get_claim_reviewer] = lambda: review
+    reviewed = await api_client.post("/api/chat", json=payload)
+    final = next(json.loads(line[6:]) for line in reviewed.text.splitlines()
+                 if line.startswith("data: ") and '"status_counts"' in line)
+    assert final["answer"] == "`lookup` returns the original value [lookup.py:1-2]."
+    assert len(final["citations"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_claim_review_rejects_malformed_model_verdicts():
+    candidates = [{"id": 0, "claim": "The function returns a number.", "citations": []}]
+    assert await approved_claims(FakeStreamingLLM(["[0]"]), "What does it return?", candidates) == {0}
+    for invalid in ('[true]', '[1]', '{"keep":[0]}', 'invalid JSON'):
+        assert await approved_claims(FakeStreamingLLM([invalid]), "What does it return?", candidates) is None

@@ -1,8 +1,10 @@
 # CodeAtlas
 
-CodeAtlas helps you explore a Python codebase at a specific Git revision. Follow dependencies in the code graph, open the source beside it, and ask questions with citations that jump to the supporting lines. You can also compare revisions, preview the impact of changes, and add coverage evidence.
+CodeAtlas helps you explore Python, JavaScript, and TypeScript at a specific Git revision. Follow dependencies in the code graph, open the source beside it, and ask questions with citations that jump to the supporting lines. You can also compare revisions, preview the impact of changes, and add coverage evidence.
 
-Code graph, symbol search, and Evidence Chat currently analyze Python. Mixed-language repositories can be imported, but analysis covers their Python files.
+JavaScript and TypeScript indexing uses SCIP on a copy of the selected commit's source files. It resolves local imports, calls, and React JSX component links where the index provides a target. Next.js projects show file-based App and Pages Router entries, including dynamic segments and explicit HTTP handlers. Search the graph by route path or ask Evidence Chat which component a route renders. Citations open the source at the selected commit.
+
+Imported repository scripts and dependency installers are never run. Third-party dependencies, custom path aliases, rewrites, and dynamic component selection can limit resolution. The reviewed benchmark and Python runtime coverage workflow use Python.
 
 ## Architecture
 
@@ -29,7 +31,7 @@ flowchart LR
 
 ## Local setup
 
-Use Python 3.11+, Node.js 22+, Git, and Docker Compose. Run the following from the CodeAtlas root in PowerShell.
+Use Python 3.11+, Node.js 24, Git, and Docker Compose. Run the following from the CodeAtlas root in PowerShell. Install the frontend dependencies before importing JavaScript or TypeScript repositories, since they include the SCIP indexer.
 
 ~~~powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
@@ -52,9 +54,9 @@ npm run dev
 
 Open [the workspace](http://localhost:5173) or [the API documentation](http://127.0.0.1:8000/docs). Vite proxies API requests to port 8000 during development. For an independently hosted build, provide `VITE_API_URL` at build time and configure the corresponding API CORS origin. Set `CODEATLAS_DEV_BACKEND` to point the Vite proxy at another local backend.
 
-For Evidence Chat, architecture summaries, and answer evaluation, set `GROQ_API_KEY` in the root `.env`. The default is `LLM_PROVIDER=groq` with `GROQ_MODEL=openai/gpt-oss-120b`. To use Gemini, OpenAI, or Ollama, set `LLM_PROVIDER` and the matching settings in [`.env.example`](.env.example).
+For Evidence Chat, set `GROQ_API_KEY` in the root `.env`. The example configuration selects `GROQ_CHAT_MODEL=qwen/qwen3.8-27b` for chat and `GROQ_MODEL=openai/gpt-oss-120b` for other Groq requests. If `GROQ_CHAT_MODEL` is unset, chat uses `GROQ_MODEL`. To use Gemini, OpenAI, or Ollama, set `LLM_PROVIDER` and the matching settings in [`.env.example`](.env.example).
 
-Code search uses the `BAAI/bge-base-en-v1.5` embedding model by default. It must be downloadable on first use or already cached.
+Code search uses `BAAI/bge-base-en-v1.5` by default for CPU performance. Set `EMBEDDING_MODEL=Qwen/Qwen3-Embedding-0.6B` to try Qwen's Python retrieval instructions. The chosen model must be downloadable on first use or already cached. Switching models builds a separate index on first search and reuses it on later requests.
 
 ## Workspace
 
@@ -70,6 +72,23 @@ Code search uses the `BAAI/bge-base-en-v1.5` embedding model by default. It must
 Ask a question such as “What does the `Diagnostics` class do, in short?” For named classes, functions, and methods, CodeAtlas prioritizes the implementation. It can match a close misspelling when there is one clear match. Asking for a short answer prompts the model to use two or three plain sentences.
 
 The compass shows that CodeAtlas is looking for evidence or writing the answer. Text appears as the provider sends it. Once citation checks finish, click a citation next to the answer to open the supporting source lines. Use **Stop answer** to cancel a reply in progress.
+
+Follow-ups such as “When does it fail?” can refer to recent questions about the selected commit. Each reply retrieves source again. For long functions, the retriever can include a numbered excerpt around matching terms. A clickable citation lets you inspect the lines yourself.
+
+To compare local embedding models, point the chat benchmark at a directory containing Git clones of ItsDangerous and MarkupSafe with the benchmark commits. It checks the pinned source hashes and reports how many questions received all their reviewed lines within the chat context budget.
+
+~~~powershell
+python -m benchmarks.chat_retrieval --clones data/phase4-verification --model BAAI/bge-base-en-v1.5
+python -m benchmarks.chat_retrieval --clones data/phase4-verification --model Qwen/Qwen3-Embedding-0.6B
+~~~
+
+To benchmark Voyage, set `VOYAGE_API_KEY` in the root `.env` and run the same command with `--model voyage-code-4`. The benchmark sends public code snippets and benchmark queries to Voyage. To opt in for the app, set `EMBEDDING_MODEL=voyage-code-4` and restart the backend. That setting sends indexed repository snippets and search queries to Voyage.
+
+Enable `VOYAGE_LIMITED_QUOTA=true` for an account with a three-request, 10,000-token limit per minute. Building an index may take several minutes under that quota. On the same 26-question benchmark, Voyage provided all reviewed lines for 18 questions and BGE did so for 16. Voyage ranked a reviewed symbol first on 8 questions, compared with 6 for BGE. Voyage queries were batched for that run.
+
+With eight search results and a 3,500-token context budget, both embedding models retrieved all reviewed lines for 16 of 26 Python questions. Qwen ranked a reviewed symbol first on 9 questions, and BGE did so on 6. BGE remains the default for local CPU use because the models supplied complete evidence for the same number of questions.
+
+In a small live model comparison with identical public Python snippets, both Qwen 3.8 27B and GPT-OSS 120B cited a reviewed source span on all six answerable questions. Both declined the unanswerable question. The median time to first text was 1.96 seconds for Qwen and 2.86 seconds for GPT-OSS. These timings exclude retrieval.
 
 ### Demo repository
 

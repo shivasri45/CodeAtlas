@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BarChart3, BookOpen, ChartNoAxesCombined, FlaskConical, GitPullRequest, Upload } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Button, Card, Note, ProgressBar } from '../components/ui/primitives'
+import { Button, Card, Note, ProgressBar, Select } from '../components/ui/primitives'
 import { api, errorText, json, url } from '../lib/api'
 import type { Impact, Location, Plan, Repository, Run, Workspace } from '../lib/types'
 
@@ -65,19 +65,41 @@ function Evaluation() {
   return <Card className="data-card">
     <div className="card-heading"><div><h2><ChartNoAxesCombined size={20} />RAG evaluation</h2>
       <p>35 reviewed questions against pinned ItsDangerous and MarkupSafe releases.</p></div></div>
-    <div className="toolbar"><label className="field"><span>Run mode</span><select aria-label="Run mode" value={generation} onChange={event => setGeneration(event.target.value)}>
-      <option value="off">Retrieval only</option><option value="llm">Retrieval and LLM answers</option>
-    </select></label><Button onClick={() => void start()} disabled={busy || running} aria-busy={busy || running}>
+    <div className="toolbar"><label className="field"><span>Run mode</span>
+      <Select
+        ariaLabel="Run mode"
+        value={generation}
+        onChange={setGeneration}
+        options={[
+          { value: 'off', label: 'Retrieval only' },
+          { value: 'llm', label: 'Retrieval and LLM answers' },
+        ]}
+      />
+    </label><Button onClick={() => void start()} disabled={busy || running} aria-busy={busy || running}>
       {!busy && !running && <FlaskConical size={17} />}{busy ? 'Starting benchmark…' : running ? 'Benchmark in progress…' : 'Run benchmark'}
     </Button></div>
     {error && <Note error>{error}</Note>}
     {runs.length > 0 && <div className="toolbar separated">
-      <label className="field"><span>Result</span><select aria-label="Benchmark result" value={selected} onChange={event => setSelected(event.target.value)}>
-        {runs.map(item => <option key={item.id} value={item.id}>{new Date(item.created_at).toLocaleString()} · {item.status}</option>)}
-      </select></label>
-      <label className="field"><span>Metric</span><select aria-label="Metric" value={metric} onChange={event => setMetric(event.target.value)}>
-        {metrics.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-      </select></label>
+      <label className="field"><span>Result</span>
+        <Select
+          ariaLabel="Benchmark result"
+          value={selected}
+          onChange={setSelected}
+          minMenuWidth={240}
+          options={runs.map(item => ({
+            value: item.id,
+            label: `${new Date(item.created_at).toLocaleString()} · ${item.status}`,
+          }))}
+        />
+      </label>
+      <label className="field"><span>Metric</span>
+        <Select
+          ariaLabel="Metric"
+          value={metric}
+          onChange={setMetric}
+          options={metrics.map(([key, name]) => ({ value: key, label: name }))}
+        />
+      </label>
     </div>}
     {run?.error && <Note error>{run.error}</Note>}
     {run && (run.status === 'queued' || run.status === 'running') && <div className="import-progress">
@@ -176,12 +198,30 @@ export default function Lab({ repo, workspace, repositoryPath, openFile, onImpac
           <label className="field symbol-field"><span>Symbol</span><input required list="impact-symbols" value={target}
             placeholder="Find a symbol…" onChange={event => { setTarget(event.target.value); setDependency('') }} />
           <datalist id="impact-symbols">{symbols.map(item => <option value={item.id} key={item.id}>{item.file_path}</option>)}</datalist></label>
-          <label className="field"><span>Change</span><select value={action} onChange={event => setAction(event.target.value)}>
-            {actions.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
-          {action === 'REMOVE_DEPENDENCY' && <label className="field"><span>Dependency</span><select value={dependency} required
-            onChange={event => setDependency(event.target.value)}><option value="">Choose dependency</option>
-            {[...new Set(dependencies.map(edge => edge.target))].map(id => <option key={id}>{id}</option>)}
-          </select></label>}
+          <label className="field"><span>Change</span>
+            <Select
+              ariaLabel="Change"
+              value={action}
+              onChange={setAction}
+              options={actions.map(([value, label]) => ({ value, label }))}
+            />
+          </label>
+          {action === 'REMOVE_DEPENDENCY' && <label className="field"><span>Dependency</span>
+            <Select
+              ariaLabel="Dependency"
+              value={dependency}
+              onChange={setDependency}
+              required
+              searchable={dependencies.length > 6}
+              searchPlaceholder="Filter dependencies…"
+              placeholder="Choose dependency"
+              minMenuWidth={260}
+              options={[...new Set(dependencies.map(edge => edge.target))].map(id => ({
+                value: id,
+                label: id,
+              }))}
+            />
+          </label>}
           <Button type="submit" disabled={!workspace || Boolean(busy) || !symbols.some(symbol => symbol.id === target)
             || (action === 'REMOVE_DEPENDENCY' && !dependency)} aria-busy={busy === 'impact'}>{busy === 'impact' ? 'Simulating…' : 'Simulate change'}</Button>
         </form>
@@ -209,9 +249,18 @@ export default function Lab({ repo, workspace, repositoryPath, openFile, onImpac
     {tab === 'onboarding' && <Card className="data-card">
       <div className="card-heading"><div><h2><BookOpen size={19} />Create a reading path</h2><p>Build a role-specific walkthrough and quiz from the selected commit.</p></div></div>
       <form className="toolbar" onSubmit={event => void onboard(event)}>
-        <label className="field"><span>Role</span><select value={role} onChange={event => setRole(event.target.value)}>
-          <option value="backend">Backend developer</option><option value="testing">Test engineer</option><option value="reviewer">Code reviewer</option>
-        </select></label><Button type="submit" disabled={!workspace || Boolean(busy)}
+        <label className="field"><span>Role</span>
+          <Select
+            ariaLabel="Role"
+            value={role}
+            onChange={setRole}
+            options={[
+              { value: 'backend', label: 'Backend developer' },
+              { value: 'testing', label: 'Test engineer' },
+              { value: 'reviewer', label: 'Code reviewer' },
+            ]}
+          />
+        </label><Button type="submit" disabled={!workspace || Boolean(busy)}
           aria-busy={busy === 'onboarding'}>{busy === 'onboarding' ? 'Generating path…' : 'Generate path'}</Button>
       </form>
       {plan && <div className="onboarding">

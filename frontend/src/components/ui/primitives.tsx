@@ -45,3 +45,5 @@ export function ProgressBar({ label, value, max }: { label: string; value: numbe
     <span className="progress-fill" aria-hidden="true" style={{ transform: `scaleX(${fraction})` }} />
   </div>
 }
+
+export { Select, type SelectOption, type SelectProps } from './Select'

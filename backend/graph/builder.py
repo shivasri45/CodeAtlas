@@ -71,6 +71,7 @@ class TwoPassGraphBuilder:
         self,
         parsed_files: list[ParsedFileResult],
         co_changes: list[CoChangeEdgeData] | None = None,
+        resolved_links: list[tuple[str, str, str, int]] | None = None,
     ) -> BuiltCodeGraph:
         graph = nx.MultiDiGraph()
         symbol_table: dict[str, ParsedSymbol] = {}
@@ -247,6 +248,9 @@ class TwoPassGraphBuilder:
                     target_sym = symbol_table[target_id]
                     if not target_sym.is_test and target_sym.symbol_type in {"CLASS", "FUNCTION", "METHOD"}:
                         add_edge(call.caller_symbol_id, target_id, "TESTS", "RESOLVED", metadata={"line": call.line})
+
+        for source, target, kind, line in resolved_links or ():
+            add_edge(source, target, kind, metadata={"line": line, "analysis": "scip-typescript"})
 
         if co_changes:
             for cc in co_changes:

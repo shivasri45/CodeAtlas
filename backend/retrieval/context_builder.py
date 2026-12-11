@@ -1,4 +1,4 @@
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -9,13 +9,13 @@ import tiktoken
 
 from backend.ingestion.security import SecurityValidationError, assert_safe_path, is_secret_file, redact_secrets
 from backend.ingestion.snapshot import SnapshotSource
-from backend.retrieval.chunker import CHUNKABLE_SYMBOL_TYPES, SymbolChunk
-from backend.retrieval.hybrid_index import HybridSearchHit
+from backend.retrieval.chunker import SymbolChunk
+from backend.retrieval.hybrid_index import HybridSearchHit, tokenize_code
 
 UNTRUSTED_OPEN_TAG = "<untrusted_repo_content>"
 UNTRUSTED_CLOSE_TAG = "</untrusted_repo_content>"
 TAG_ESCAPE_RE = re.compile(r"</?untrusted_repo_content>", re.IGNORECASE)
-DEPENDENCY_EDGE_TYPES = frozenset({"CALLS", "IMPORTS", "DEPENDS_ON", "INHERITS"})
+DEPENDENCY_EDGE_TYPES = frozenset({"CALLS", "IMPORTS", "DEPENDS_ON", "INHERITS", "RENDERS"})
 README_CANDIDATES = ("README.md", "README.rst", "README.txt", "readme.md")
 
 
@@ -60,6 +60,12 @@ class BuiltRagContext:
     total_tokens: int = 0
     readme_included: bool = False
     readme_span: tuple[str, int, int] | None = None
+
+
+@lru_cache(maxsize=64)
+def _snapshot_readme(repo_path: Path | None, commit_sha: str, max_file_bytes: int, budget: int):
+    source = SnapshotSource(repo_path, commit_sha, max_file_bytes)
+    return GraphRagContextBuilder()._load_readme_snippet(None, budget, source)
 
 
 class GraphRagContextBuilder:
@@ -135,6 +141,9 @@ class GraphRagContextBuilder:
         if chunk.route_metadata:
             methods = ",".join(chunk.route_metadata.get("methods", []))
             lines.append(f"Route: {methods} {chunk.route_metadata.get('path', '')}")
+            if chunk.route_metadata.get("framework") == "nextjs":
+                router = chunk.route_metadata["router"]
+                lines.append(f"Next.js {router} router, {chunk.route_metadata['kind']}, inferred from the source path.")
         if chunk.callers:
             lines.append(f"Callers: {', '.join(chunk.callers[:10])}")
         if chunk.callees:
@@ -153,12 +162,15 @@ class GraphRagContextBuilder:
         max_context_tokens: int = 3500,
         *,
         source: SnapshotSource | None = None,
+        snapshot_ref: tuple[Path | None, str, int] | None = None,
+        query: str = "",
     ) -> BuiltRagContext:
         wrapper_overhead = count_tokens(f"{UNTRUSTED_OPEN_TAG}\n\n{UNTRUSTED_CLOSE_TAG}")
         budget_remaining = max(max_context_tokens - wrapper_overhead, 0)
 
         readme_budget = min(500, budget_remaining // 4)
-        readme = self._load_readme_snippet(repo_local_path, readme_budget, source)
+        readme = (_snapshot_readme(*snapshot_ref, readme_budget) if snapshot_ref is not None
+                  else self._load_readme_snippet(repo_local_path, readme_budget, source))
 
         candidates: dict[str, tuple[float, int, str]] = {}
         queue: deque[tuple[str, int, float]] = deque()
@@ -188,7 +200,7 @@ class GraphRagContextBuilder:
                 edge_dict = graph.get_edge_data(pred, curr_id) or {}
                 for data in edge_dict.values():
                     etype = data.get("edge_type", "")
-                    if etype == "CALLS":
+                    if etype in {"CALLS", "RENDERS"}:
                         relation = "CALLER"
                         boost = 1.0
                     elif etype == "TESTS":
@@ -221,18 +233,35 @@ class GraphRagContextBuilder:
 
         for sid, (score, hop, relation) in ranked_candidates:
             chunk = chunks_by_symbol.get(sid)
-            if chunk is None or chunk.symbol_type not in CHUNKABLE_SYMBOL_TYPES:
+            if chunk is None:
                 continue
-            if source is not None and not chunk.source_snippet:
+            if (source is not None or snapshot_ref is not None) and not chunk.source_snippet:
                 continue
             block = self._format_chunk_block(chunk, relation=relation, hop_distance=hop)
             block_tokens = count_tokens(block) + 2
-            if sid in named_definitions and tokens_used + block_tokens > max_context_tokens:
-                # Keep the definition visible when its full body exceeds the context budget.
+            remaining = max_context_tokens - tokens_used
+            limit = remaining
+            if query and chunk.symbol_type in {"CLASS", "MODULE"}:
+                limit = min(remaining, max(256, max_context_tokens // 3))
+            if block_tokens > limit and (sid in named_definitions or (query and hop == 0 and limit >= 150)):
+                # Keep a contiguous, citable excerpt around the most distinctive query terms.
                 lines = chunk.source_snippet.splitlines()
-                while len(lines) > 1 and tokens_used + block_tokens > max_context_tokens:
-                    lines = lines[:len(lines) // 2]
-                    chunk = replace(chunk, source_snippet="\n".join(lines), end_line=chunk.start_line + len(lines) - 1)
+                terms = {word for word in tokenize_code(query) if len(word) > 2}
+                matches = [terms.intersection(tokenize_code(line)) for line in lines]
+                frequency = Counter(word for match in matches for word in match)
+                anchor = max(range(len(lines)), key=lambda i: sum(1 / frequency[w] for w in matches[i]), default=0)
+                size = len(lines)
+                first_line = chunk.start_line
+                chunk = replace(chunk, signature=None, callers=[], callees=[], route_metadata=None)
+                block = self._format_chunk_block(chunk, relation=relation, hop_distance=hop)
+                block_tokens = count_tokens(block) + 2
+                while size > 1 and block_tokens > limit:
+                    size = (size + 1) // 2
+                    begin = min(max(0, anchor - size // 2), len(lines) - size)
+                    chunk = replace(
+                        chunk, source_snippet="\n".join(lines[begin:begin + size]),
+                        start_line=first_line + begin, end_line=first_line + begin + size - 1,
+                    )
                     block = self._format_chunk_block(chunk, relation=relation, hop_distance=hop)
                     block_tokens = count_tokens(block) + 2
             if tokens_used + block_tokens <= max_context_tokens:
